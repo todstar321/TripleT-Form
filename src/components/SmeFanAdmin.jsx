@@ -50,10 +50,12 @@ import {
   Ticket,
   Bell,
   Unlock,
-  Crown
+  Crown,
+  UserX
 } from 'lucide-react';
 import ImageCropperModal from './ImageCropperModal';
 import MemberSpreadsheet from './MemberSpreadsheet';
+import UnregisteredMembersModal, { getUnregisteredMembersByClub } from './UnregisteredMembersModal';
 import TicketScannerModal from './TicketScannerModal';
 import StoragePurgeModal from './StoragePurgeModal';
 import ResetRegistrationsModal from './ResetRegistrationsModal';
@@ -147,6 +149,11 @@ export default function SmeFanAdmin({
   const membersList = eventConfig?.members || [];
   const [activeMemberClub, setActiveMemberClub] = useState(clubsList[0] || "สงสพัท");
   const [newClubName, setNewClubName] = useState("");
+  const [isUnregisteredModalOpen, setIsUnregisteredModalOpen] = useState(false);
+  const unregisteredBreakdown = useMemo(
+    () => getUnregisteredMembersByClub(eventConfig, registrations),
+    [eventConfig, registrations]
+  );
 
   // New Admin User Form (Owner only)
   const [newAdminName, setNewAdminName] = useState("");
@@ -3137,46 +3144,62 @@ CREATE POLICY "Public Delete All" ON public.registrations FOR DELETE USING (true
                 </form>
               </div>
 
-              {/* Club Pills */}
-              <div className="flex flex-wrap gap-2 pt-1">
-                {eventConfig.clubs.map(club => {
-                  const isSelected = activeMemberClub === club;
-                  const count = eventConfig.members.filter(m => m.club === club).length;
-                  return (
-                    <div 
-                      key={club} 
-                      className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
-                        isSelected 
-                          ? 'bg-slate-900 text-white shadow-sm ring-2 ring-slate-900/20' 
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setActiveMemberClub(club)}
-                        className="flex items-center space-x-1.5"
+              {/* Club Pills + Unregistered Members Report Button */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="flex flex-wrap gap-2">
+                  {eventConfig.clubs.map(club => {
+                    const isSelected = activeMemberClub === club;
+                    const count = eventConfig.members.filter(m => m.club === club).length;
+                    return (
+                      <div 
+                        key={club} 
+                        className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+                          isSelected 
+                            ? 'bg-slate-900 text-white shadow-sm ring-2 ring-slate-900/20' 
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        }`}
                       >
-                        <span>⛳ สนาม {club}</span>
-                        <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                          isSelected ? 'bg-amber-500 text-slate-950' : 'bg-slate-200 text-slate-600'
-                        }`}>
-                          {count}
-                        </span>
-                      </button>
-
-                      {isOwner && eventConfig.clubs.length > 1 && (
                         <button
                           type="button"
-                          onClick={() => handleDeleteClub(club)}
-                          className="ml-1 text-slate-400 hover:text-rose-500 p-0.5 rounded"
-                          title="ลบสนามนี้"
+                          onClick={() => setActiveMemberClub(club)}
+                          className="flex items-center space-x-1.5"
                         >
-                          <X className="w-3.5 h-3.5" />
+                          <span>⛳ สนาม {club}</span>
+                          <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                            isSelected ? 'bg-amber-500 text-slate-950' : 'bg-slate-200 text-slate-600'
+                          }`}>
+                            {count}
+                          </span>
                         </button>
-                      )}
-                    </div>
-                  );
-                })}
+
+                        {isOwner && eventConfig.clubs.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteClub(club)}
+                            className="ml-1 text-slate-400 hover:text-rose-500 p-0.5 rounded"
+                            title="ลบสนามนี้"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Unregistered Members Report & LINE Image Share Button */}
+                <button
+                  type="button"
+                  onClick={() => setIsUnregisteredModalOpen(true)}
+                  className="px-4 py-2 rounded-xl text-xs font-extrabold bg-gradient-to-r from-rose-600 to-orange-500 hover:from-rose-500 hover:to-orange-400 text-white shadow-md shadow-rose-500/25 transition-all hover:scale-[1.02] active:scale-95 flex items-center space-x-2 cursor-pointer"
+                  title="สร้างภาพรายงานรายชื่อสมาชิกที่ยังไม่สมัคร แยกตามสนาม พร้อมแชร์เข้า LINE"
+                >
+                  <UserX className="w-4 h-4 shrink-0" />
+                  <span>สมาชิกที่ยังไม่สมัคร</span>
+                  <span className="px-2 py-0.5 rounded-full bg-white/20 text-white font-mono text-[11px] font-bold">
+                    {unregisteredBreakdown.totalUnregistered}
+                  </span>
+                </button>
               </div>
             </div>
 
@@ -3871,6 +3894,17 @@ CREATE POLICY "Public Delete All" ON public.registrations FOR DELETE USING (true
         }}
         eventConfig={eventConfig}
       />
+
+      {/* Unregistered Members Image Report & LINE Share Modal */}
+      {isUnregisteredModalOpen && (
+        <UnregisteredMembersModal
+          isOpen={isUnregisteredModalOpen}
+          onClose={() => setIsUnregisteredModalOpen(false)}
+          eventConfig={eventConfig}
+          registrations={registrations}
+          initialClub={activeMemberClub}
+        />
+      )}
 
       {/* Event A4 Print Modal for Telegram Share / Admin Preview */}
       {isAdminA4ModalOpen && (
