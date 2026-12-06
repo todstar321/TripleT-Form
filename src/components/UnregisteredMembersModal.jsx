@@ -353,21 +353,40 @@ export default function UnregisteredMembersModal({
     return result;
   }, [breakdown, selectedClubView]);
 
+  const eventTitle = eventConfig?.eventName || "งานสังสรรค์ปีใหม่ SME FAN 2026";
+
+  // Build standardized LINE share summary message for a single club
+  const buildClubShareMessage = (clubName, total, registeredCount, unregisteredCount) =>
+    `${eventTitle}\n` +
+    `${printTimestamp.dateStr} ${printTimestamp.timeStr}\n` +
+    `━━━━━━━━━━\n` +
+    `SME FAN ${clubName}\n` +
+    `• สมาชิกทั้งหมด: ${total} ท่าน\n` +
+    `• ลงทะเบียนแล้ว: ${registeredCount} ท่าน\n` +
+    `• ยังไม่สมัคร: ${unregisteredCount} ท่าน\n` +
+    `━━━━━━━━━━`;
+
   // Summary text attached when sharing to LINE
   const lineSummaryText = useMemo(() => {
-    const eventTitle = eventConfig?.eventName || "งานสังสรรค์ปีใหม่ SME FAN 2026";
     if (selectedClubView === "ALL") {
-      const lines = breakdown.clubs.map((c) => {
-        const d = breakdown.byClub[c];
-        return `• สนาม ${c}: ยังไม่สมัคร ${d?.unregisteredCount || 0} ท่าน (จาก ${d?.total || 0} ท่าน)`;
+      const clubBlocks = breakdown.clubs.map((c) => {
+        const d = breakdown.byClub[c] || {
+          total: 0,
+          registeredCount: 0,
+          unregisteredCount: 0
+        };
+        return (
+          `SME FAN ${c}\n` +
+          `• สมาชิกทั้งหมด: ${d.total} ท่าน\n` +
+          `• ลงทะเบียนแล้ว: ${d.registeredCount} ท่าน\n` +
+          `• ยังไม่สมัคร: ${d.unregisteredCount} ท่าน`
+        );
       });
       return (
-        `📋 รายชื่อสมาชิกที่ยังไม่สมัคร (แยกตามสนาม)\n` +
         `${eventTitle}\n` +
         `${printTimestamp.dateStr} ${printTimestamp.timeStr}\n` +
         `━━━━━━━━━━\n` +
-        `${lines.join("\n")}\n` +
-        `• รวมยังไม่สมัครทั้งหมด: ${breakdown.totalUnregistered} ท่าน\n` +
+        `${clubBlocks.join("\n━━━━━━━━━━\n")}\n` +
         `━━━━━━━━━━`
       );
     }
@@ -377,17 +396,13 @@ export default function UnregisteredMembersModal({
       registeredCount: 0,
       unregisteredCount: 0
     };
-    return (
-      `📋 รายชื่อสมาชิกที่ยังไม่สมัคร — สนาม ${selectedClubView}\n` +
-      `${eventTitle}\n` +
-      `${printTimestamp.dateStr} ${printTimestamp.timeStr}\n` +
-      `━━━━━━━━━━\n` +
-      `• สมาชิกทั้งหมด: ${d.total} ท่าน\n` +
-      `• ลงทะเบียนแล้ว: ${d.registeredCount} ท่าน\n` +
-      `• ยังไม่สมัคร: ${d.unregisteredCount} ท่าน\n` +
-      `━━━━━━━━━━`
+    return buildClubShareMessage(
+      selectedClubView,
+      d.total,
+      d.registeredCount,
+      d.unregisteredCount
     );
-  }, [selectedClubView, breakdown, eventConfig, printTimestamp]);
+  }, [selectedClubView, breakdown, eventTitle, printTimestamp]);
 
   const handleCopySummary = () => {
     navigator.clipboard?.writeText(lineSummaryText);
@@ -502,10 +517,12 @@ export default function UnregisteredMembersModal({
       releaseCanvas(canvas);
 
       const file = new File([blob], buildPageFilename(page), { type: "image/png" });
-      const pageSummary =
-        `📋 สมาชิกที่ยังไม่สมัคร — สนาม ${page.club} (หน้า ${page.clubPageIndex}/${page.clubTotalPages})\n` +
-        `${printTimestamp.dateStr} ${printTimestamp.timeStr}\n` +
-        `• ยังไม่สมัครในสนามนี้: ${page.unregisteredCount} ท่าน (จากทั้งหมด ${page.totalInClub} ท่าน)`;
+      const pageSummary = buildClubShareMessage(
+        page.club,
+        page.totalInClub,
+        page.registeredCount,
+        page.unregisteredCount
+      );
 
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         setProgressText("กำลังเปิดหน้าต่างแชร์เข้า LINE...");
@@ -717,8 +734,6 @@ export default function UnregisteredMembersModal({
           registeredCount: 0,
           unregisteredCount: 0
         };
-
-  const eventTitle = eventConfig?.eventName || "งานสังสรรค์ปีใหม่ SME FAN 2026";
 
   const renderPageContent = (page) => {
     return (
