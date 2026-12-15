@@ -242,12 +242,14 @@ export default function SmeFanRegistration({
   const [shirtGender, setShirtGender] = useState("ชาย");
   const [shirtSize, setShirtSize] = useState("L");
 
-  // Duplicate / Edit State
+  // Duplicate / Edit / Submit Lock State
   const [duplicateModalOpen, setDuplicateModalOpen] = useState(false);
   const [underpaidModalOpen, setUnderpaidModalOpen] = useState(false);
   const [existingAttendee, setExistingAttendee] = useState(null);
   const [isEditMode, setIsEditMode] = useState(false);
   const [editReason, setEditReason] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
 
   // Ticket Modal state
   const [ticketModalOpen, setTicketModalOpen] = useState(false);
@@ -612,11 +614,46 @@ export default function SmeFanRegistration({
     );
   }, [searchQuery, selectedClub, eventConfig.members]);
 
-  // Check for duplicate registration
+  // Normalize attendee full name (trim + collapse repeated spaces + lowercase)
+  const normalizeAttendeeName = (str) => (str || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+  // Compute full display name including guest prefix if selected
+  const buildFinalAttendeeName = () => {
+    const activePrefix = regType === 'guest'
+      ? (titlePrefix === 'other' ? customPrefix.trim() : (titlePrefix || '').trim())
+      : "";
+    let finalName = name.trim();
+    if (activePrefix && !finalName.startsWith(activePrefix)) {
+      finalName = `${activePrefix} ${finalName}`;
+    }
+    return { activePrefix, finalName };
+  };
+
+  // Find duplicate attendee in any registration list (by normalized full name OR exact same uploaded slip URL).
+  // Intentionally does NOT block different people sharing a family phone number (e.g. parent + child).
+  const findDuplicateInList = (list, fullName, slipUrl = "") => {
+    const targetName = normalizeAttendeeName(fullName);
+    const targetSlip = (slipUrl || "").trim();
+    return (list || []).find((r) => {
+      const existingName = normalizeAttendeeName(r.name);
+      const sameName = Boolean(targetName && existingName && targetName === existingName);
+      const existingSlip = (r.slipUrl || r.paymentSlip || "").trim();
+      const sameSlip = Boolean(
+        targetSlip &&
+        targetSlip.startsWith('http') &&
+        existingSlip &&
+        existingSlip === targetSlip
+      );
+      return sameName || sameSlip;
+    });
+  };
+
+  // Check for duplicate registration (used when selecting an existing member)
   const checkForDuplicate = (memberName, memberPhone) => {
     const cleanMemberPhone = cleanPhoneNumber(memberPhone);
+    const normalizedMember = normalizeAttendeeName(memberName);
     const found = registrations.find(r => 
-      (memberName && r.name && r.name.trim().toLowerCase() === memberName.trim().toLowerCase()) ||
+      (normalizedMember && r.name && normalizeAttendeeName(r.name) === normalizedMember) ||
       (cleanMemberPhone && r.phone && cleanPhoneNumber(r.phone) === cleanMemberPhone)
     );
     return found;
@@ -838,207 +875,230 @@ export default function SmeFanRegistration({
     return Object.keys(errs).length === 0;
   };
 
-  // Submit Registration
+  // Submit Registration (Protected against double-clicks, slow-network retries, and duplicate names/slips)
   const handleSubmitRegistration = async () => {
-    // 1. Fetch freshest registrations from Cloud to avoid stale maxNum collision
-    let currentRegs = registrations;
-    try {
-      const freshCloud = await fetchRegistrationsFromCloud();
-      if (freshCloud && Array.isArray(freshCloud)) {
-        currentRegs = freshCloud;
-      }
-    } catch (e) {}
-
-    const maxNum = currentRegs.reduce((max, r) => {
-      const match = (r.ticketNo || '').match(/\d+/);
-      return match ? Math.max(max, parseInt(match[0], 10)) : max;
-    }, 0);
-
-    // Guard against full capacity for new registrations (unless editing existing attendee)
-    if (!existingAttendee && enableCapacityLimit && currentRegs.length >= maxSeats) {
-      alert(`ขออภัย ขณะนี้มีผู้ลงทะเบียนครบตามจำนวนที่กำหนดแล้ว (${maxSeats} ท่าน) ขอขอบคุณทุกท่านที่ให้ความสนใจ`);
-      setIsSubmitting(false);
+    // Synchronous re-entry lock to prevent rapid double-clicks before React re-renders
+    if (isSubmittingRef.current) return;
+    if (isUploadingSlip || isAnalyzingSlip) {
+      alert("กรุณารอสักครู่ ระบบกำลังอัปโหลดและตรวจสอบสลิปการโอนเงินครับ");
       return;
     }
 
-    const ticketNumber = existingAttendee?.ticketNo || `SME-${String(maxNum + 1).padStart(3, '0')}`;
-    const nowStr = new Date().toLocaleString('th-TH');
+    isSubmittingRef.current = true;
+    setIsSubmitting(true);
 
-    // 6-Month Slip Expiry Date (180 days from now)
-    const expiryDate = new Date();
-    expiryDate.setDate(expiryDate.getDate() + 180);
-    const expiryStr = expiryDate.toISOString().split('T')[0];
-
-    const activePrefix = regType === 'guest'
-      ? (titlePrefix === 'other' ? customPrefix.trim() : (titlePrefix || '').trim())
-      : "";
-
-    let finalName = name.trim();
-    if (activePrefix && !finalName.startsWith(activePrefix)) {
-      finalName = `${activePrefix} ${finalName}`;
-    }
-
-    const rawAmt = slipDetails?.amount;
-    const transferAmount = Number(rawAmt !== undefined && rawAmt !== null ? rawAmt : calculatedFee);
-    const isOverpaid = transferAmount > calculatedFee;
-    const isUnderpaid = calculatedFee > 0 && transferAmount < calculatedFee;
-    const contributionAmount = isOverpaid ? (transferAmount - calculatedFee) : 0;
-    const shortageAmount = isUnderpaid ? (calculatedFee - transferAmount) : 0;
-
-    const newTicket = {
-      ticketNo: ticketNumber,
-      timestamp: nowStr,
-      createdAt: existingAttendee?.createdAt || new Date().toISOString(),
-      regType: regType,
-      memberCode: regType === 'member' && selectedMember?.memberCode ? selectedMember.memberCode : "",
-      club: selectedClub === 'all' ? (eventConfig.clubs[0] || "สงสพัท") : selectedClub,
-      prefix: activePrefix,
-      name: finalName,
-      nickname: nickname.trim(),
-      phone: formatPhoneNumber(phone.trim()),
-      email: email.trim(),
-      birthDate: birthDate || "",
-      age: calculatedAge,
-      recommender: regType === 'guest' ? recommender : "",
-      amount: calculatedFee,
-      paidAmount: transferAmount,
-      contributionAmount: contributionAmount,
-      shortage: shortageAmount,
-      hasShirt: isEligibleForShirt,
-      shirtGender: isEligibleForShirt ? shirtGender : "",
-      shirtSize: isEligibleForShirt ? shirtSize : "",
-      slipUrl: slipPreview || "",
-      slipDetails: slipDetails ? {
-        ...slipDetails,
-        amount: transferAmount,
-        paidAmount: transferAmount,
-        contributionAmount: contributionAmount,
-        shortage: shortageAmount,
-        financeStatus: isUnderpaid ? 'underpaid' : (slipDetails.isAmountDetected ? 'verified' : 'manual_review')
-      } : {
-        transferDate: new Date().toLocaleDateString('th-TH'),
-        transferTime: new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }),
-        senderName: finalName,
-        receiverAccount: `${eventConfig.bankInfo?.bankName || 'ธ.กสิกรไทย'} ${eventConfig.bankInfo?.accountNumber || '045-8-99921-4'}`,
-        amount: transferAmount,
-        paidAmount: transferAmount,
-        contributionAmount: contributionAmount,
-        shortage: shortageAmount,
-        refNo: `REF-${Date.now().toString().slice(-8)}`,
-        financeStatus: isUnderpaid ? 'underpaid' : 'verified'
-      },
-      slipUploadedAt: nowStr,
-      slipExpiresAt: expiryStr,
-      downloadCount: existingAttendee?.downloadCount || 0,
-      lastDownloadedAt: existingAttendee?.lastDownloadedAt || null,
-      downloadHistory: existingAttendee?.downloadHistory || [],
-      editHistory: isEditMode ? [
-        ...(existingAttendee?.editHistory || []),
-        { date: nowStr, reason: editReason || "แก้ไขข้อมูลทั่วไป" }
-      ] : []
-    };
-
-    if (isEditMode && existingAttendee) {
-      onUpdateRegistration(newTicket);
-    } else {
-      onAddRegistration(newTicket);
-
-      // 1. Trigger Telegram Group Notification (100% Free & Unlimited - New registrations only)
+    try {
+      // 1. Fetch freshest registrations from Cloud to avoid stale maxNum collision & catch duplicates
+      let currentRegs = registrations;
       try {
-        const tgConfig = eventConfig?.telegramConfig || {};
-        const isTgDisabled = tgConfig.enabled === false;
-        const tgToken = (tgConfig.botToken || "").trim();
-        const tgChatId = (tgConfig.chatId || "").trim();
+        const freshCloud = await fetchRegistrationsFromCloud();
+        if (freshCloud && Array.isArray(freshCloud)) {
+          currentRegs = freshCloud;
+        }
+      } catch (e) {}
 
-        if (!isTgDisabled) {
-          const remainingSeatsCount = enableCapacityLimit ? Math.max(0, maxSeats - (currentRegs.length + 1)) : null;
+      const { activePrefix, finalName } = buildFinalAttendeeName();
 
-          // Render ticket card image in background and send with notification
-          const sendTelegram = async () => {
-            let ticketPhotoDataUrl = null;
-            try {
-              const cardResult = await generateTicketCardImage(newTicket, eventConfig);
-              ticketPhotoDataUrl = cardResult?.dataUrl || null;
-            } catch (cardErr) {
-              console.warn("Could not generate ticket image for Telegram:", cardErr);
-            }
+      // 2. Duplicate Guard for new registrations (applies to BOTH members and guests):
+      // Prevent creating a duplicate ticket if the exact same name or exact same uploaded slip URL already exists on Cloud
+      if (!isEditMode) {
+        const alreadyRegistered = findDuplicateInList(currentRegs, finalName, slipPreview);
+        if (alreadyRegistered) {
+          setExistingAttendee(alreadyRegistered);
+          setCompletedTicket(alreadyRegistered);
+          setDuplicateModalOpen(true);
+          return;
+        }
+      }
 
-            return fetch('/api/telegram-notify', {
+      const maxNum = currentRegs.reduce((max, r) => {
+        const match = (r.ticketNo || '').match(/\d+/);
+        return match ? Math.max(max, parseInt(match[0], 10)) : max;
+      }, 0);
+
+      // Guard against full capacity for new registrations (unless editing existing attendee)
+      if (!isEditMode && enableCapacityLimit && currentRegs.length >= maxSeats) {
+        alert(`ขออภัย ขณะนี้มีผู้ลงทะเบียนครบตามจำนวนที่กำหนดแล้ว (${maxSeats} ท่าน) ขอขอบคุณทุกท่านที่ให้ความสนใจ`);
+        return;
+      }
+
+      const ticketNumber = (isEditMode && existingAttendee?.ticketNo)
+        ? existingAttendee.ticketNo
+        : `SME-${String(maxNum + 1).padStart(3, '0')}`;
+      const nowStr = new Date().toLocaleString('th-TH');
+
+      // 6-Month Slip Expiry Date (180 days from now)
+      const expiryDate = new Date();
+      expiryDate.setDate(expiryDate.getDate() + 180);
+      const expiryStr = expiryDate.toISOString().split('T')[0];
+
+      const rawAmt = slipDetails?.amount;
+      const transferAmount = Number(rawAmt !== undefined && rawAmt !== null ? rawAmt : calculatedFee);
+      const isOverpaid = transferAmount > calculatedFee;
+      const isUnderpaid = calculatedFee > 0 && transferAmount < calculatedFee;
+      const contributionAmount = isOverpaid ? (transferAmount - calculatedFee) : 0;
+      const shortageAmount = isUnderpaid ? (calculatedFee - transferAmount) : 0;
+
+      const newTicket = {
+        ticketNo: ticketNumber,
+        timestamp: nowStr,
+        createdAt: existingAttendee?.createdAt || new Date().toISOString(),
+        regType: regType,
+        memberCode: regType === 'member' && selectedMember?.memberCode ? selectedMember.memberCode : "",
+        club: selectedClub === 'all' ? (eventConfig.clubs[0] || "สงสพัท") : selectedClub,
+        prefix: activePrefix,
+        name: finalName,
+        nickname: nickname.trim(),
+        phone: formatPhoneNumber(phone.trim()),
+        email: email.trim(),
+        birthDate: birthDate || "",
+        age: calculatedAge,
+        recommender: regType === 'guest' ? recommender : "",
+        amount: calculatedFee,
+        paidAmount: transferAmount,
+        contributionAmount: contributionAmount,
+        shortage: shortageAmount,
+        hasShirt: isEligibleForShirt,
+        shirtGender: isEligibleForShirt ? shirtGender : "",
+        shirtSize: isEligibleForShirt ? shirtSize : "",
+        slipUrl: slipPreview || "",
+        slipDetails: slipDetails ? {
+          ...slipDetails,
+          amount: transferAmount,
+          paidAmount: transferAmount,
+          contributionAmount: contributionAmount,
+          shortage: shortageAmount,
+          financeStatus: isUnderpaid ? 'underpaid' : (slipDetails.isAmountDetected ? 'verified' : 'manual_review')
+        } : {
+          transferDate: new Date().toLocaleDateString('th-TH'),
+          transferTime: new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }),
+          senderName: finalName,
+          receiverAccount: `${eventConfig.bankInfo?.bankName || 'ธ.กสิกรไทย'} ${eventConfig.bankInfo?.accountNumber || '045-8-99921-4'}`,
+          amount: transferAmount,
+          paidAmount: transferAmount,
+          contributionAmount: contributionAmount,
+          shortage: shortageAmount,
+          refNo: `REF-${Date.now().toString().slice(-8)}`,
+          financeStatus: isUnderpaid ? 'underpaid' : 'verified'
+        },
+        slipUploadedAt: nowStr,
+        slipExpiresAt: expiryStr,
+        downloadCount: existingAttendee?.downloadCount || 0,
+        lastDownloadedAt: existingAttendee?.lastDownloadedAt || null,
+        downloadHistory: existingAttendee?.downloadHistory || [],
+        editHistory: isEditMode ? [
+          ...(existingAttendee?.editHistory || []),
+          { date: nowStr, reason: editReason || "แก้ไขข้อมูลทั่วไป" }
+        ] : []
+      };
+
+      if (isEditMode && existingAttendee) {
+        await onUpdateRegistration(newTicket);
+      } else {
+        await onAddRegistration(newTicket);
+
+        // 1. Trigger Telegram Group Notification (100% Free & Unlimited - New registrations only)
+        try {
+          const tgConfig = eventConfig?.telegramConfig || {};
+          const isTgDisabled = tgConfig.enabled === false;
+          const tgToken = (tgConfig.botToken || "").trim();
+          const tgChatId = (tgConfig.chatId || "").trim();
+
+          if (!isTgDisabled) {
+            const remainingSeatsCount = enableCapacityLimit ? Math.max(0, maxSeats - (currentRegs.length + 1)) : null;
+
+            // Render ticket card image in background and send with notification
+            const sendTelegram = async () => {
+              let ticketPhotoDataUrl = null;
+              try {
+                const cardResult = await generateTicketCardImage(newTicket, eventConfig);
+                ticketPhotoDataUrl = cardResult?.dataUrl || null;
+              } catch (cardErr) {
+                console.warn("Could not generate ticket image for Telegram:", cardErr);
+              }
+
+              return fetch('/api/telegram-notify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  ticket: newTicket,
+                  botToken: tgToken || undefined,
+                  chatId: tgChatId || undefined,
+                  ticketPhoto: ticketPhotoDataUrl,
+                  remainingSeats: remainingSeatsCount,
+                  maxSeats: maxSeats,
+                  totalRegistered: currentRegs.length + 1
+                })
+              });
+            };
+
+            sendTelegram()
+              .then(r => r.json())
+              .then(d => {
+                console.log("Telegram notification sent with ticket card:", d);
+              })
+              .catch(err => {
+                console.warn("Telegram notification error:", err);
+              });
+          }
+        } catch (tgErr) {
+          console.warn("Telegram notification dispatch error:", tgErr);
+        }
+
+        // 2. Trigger LINE OA Group Notification (Optional fallback - New registrations only)
+        try {
+          const lineConfig = eventConfig?.lineConfig || {};
+          const isLineDisabled = lineConfig.enabled === false;
+          const targetGroupId = (lineConfig.groupId || "").trim();
+          const token = (lineConfig.channelAccessToken || "XGJececS24KISZpzkTHpnTJo0f10vXRtNdOhtz3i4NMXqTmxjLk2cvGFrlsZ39KycLX4uqea82GZN1Y1wVx9bZRbQgca3shrIwViQH3pRJCVM5qyTfdTQEXGh8d8X0LVWrggMhkoIlVij0YDDLZysgdB04t89/1O/w1cDnyilFU=").trim();
+
+          if (!isLineDisabled && targetGroupId) {
+            const remainingSeatsCount = enableCapacityLimit ? Math.max(0, maxSeats - (currentRegs.length + 1)) : null;
+            fetch('/api/line-notify', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 ticket: newTicket,
-                botToken: tgToken || undefined,
-                chatId: tgChatId || undefined,
-                ticketPhoto: ticketPhotoDataUrl,
+                token: token,
+                groupId: targetGroupId,
                 remainingSeats: remainingSeatsCount,
                 maxSeats: maxSeats,
                 totalRegistered: currentRegs.length + 1
               })
+            }).then(r => r.json()).then(d => {
+              console.log("LINE OA notification sent:", d);
+            }).catch(err => {
+              console.warn("LINE OA notification error:", err);
             });
-          };
-
-          sendTelegram()
-            .then(r => r.json())
-            .then(d => {
-              console.log("Telegram notification sent with ticket card:", d);
-            })
-            .catch(err => {
-              console.warn("Telegram notification error:", err);
-            });
+          }
+        } catch (lineErr) {
+          console.warn("LINE notification dispatch error:", lineErr);
         }
-      } catch (tgErr) {
-        console.warn("Telegram notification dispatch error:", tgErr);
       }
 
-      // 2. Trigger LINE OA Group Notification (Optional fallback - New registrations only)
+      setCompletedTicket(newTicket);
+
+      // Trigger celebration confetti!
       try {
-        const lineConfig = eventConfig?.lineConfig || {};
-        const isLineDisabled = lineConfig.enabled === false;
-        const targetGroupId = (lineConfig.groupId || "").trim();
-        const token = (lineConfig.channelAccessToken || "XGJececS24KISZpzkTHpnTJo0f10vXRtNdOhtz3i4NMXqTmxjLk2cvGFrlsZ39KycLX4uqea82GZN1Y1wVx9bZRbQgca3shrIwViQH3pRJCVM5qyTfdTQEXGh8d8X0LVWrggMhkoIlVij0YDDLZysgdB04t89/1O/w1cDnyilFU=").trim();
-
-        if (!isLineDisabled && targetGroupId) {
-          const remainingSeatsCount = enableCapacityLimit ? Math.max(0, maxSeats - (currentRegs.length + 1)) : null;
-          fetch('/api/line-notify', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              ticket: newTicket,
-              token: token,
-              groupId: targetGroupId,
-              remainingSeats: remainingSeatsCount,
-              maxSeats: maxSeats,
-              totalRegistered: currentRegs.length + 1
-            })
-          }).then(r => r.json()).then(d => {
-            console.log("LINE OA notification sent:", d);
-          }).catch(err => {
-            console.warn("LINE OA notification error:", err);
-          });
-        }
-      } catch (lineErr) {
-        console.warn("LINE notification dispatch error:", lineErr);
+        confetti({
+          particleCount: 150,
+          spread: 90,
+          origin: { y: 0.5 },
+          colors: ['#f59e0b', '#10b981', '#3b82f6', '#ec4899', '#fbbf24']
+        });
+      } catch (e) {
+        console.log("Confetti trigger:", e);
       }
+
+      // Open Registration Success Popup and immediately reset Step 3 behind the modal
+      // so the user cannot accidentally return to Step 3 and submit the same form again
+      setRegistrationSuccessModalOpen(true);
+      setAutoOpenImageDownload(true);
+      handleReset();
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
     }
-
-    setCompletedTicket(newTicket);
-
-    // Trigger celebration confetti!
-    try {
-      confetti({
-        particleCount: 150,
-        spread: 90,
-        origin: { y: 0.5 },
-        colors: ['#f59e0b', '#10b981', '#3b82f6', '#ec4899', '#fbbf24']
-      });
-    } catch (e) {
-      console.log("Confetti trigger:", e);
-    }
-
-    // Open Registration Success Popup
-    setRegistrationSuccessModalOpen(true);
-    setAutoOpenImageDownload(true);
   };
 
   // Reset to start new registration
@@ -2517,6 +2577,16 @@ export default function SmeFanRegistration({
                   type="button"
                   onClick={() => {
                     if (validateStep2()) {
+                      // Check for duplicate registration before proceeding to payment (covers both Guests & Members)
+                      if (!isEditMode) {
+                        const { finalName } = buildFinalAttendeeName();
+                        const duplicate = findDuplicateInList(registrations, finalName);
+                        if (duplicate) {
+                          setExistingAttendee(duplicate);
+                          setDuplicateModalOpen(true);
+                          return;
+                        }
+                      }
                       setStep(3);
                     }
                   }}
@@ -3235,8 +3305,13 @@ export default function SmeFanRegistration({
               <div className="mt-8 pt-4 border-t border-white/10 flex items-center justify-between">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setStep(2)}
-                  className="flex items-center space-x-1 text-xs text-slate-400 hover:text-white"
+                  className={`flex items-center space-x-1 text-xs transition-colors ${
+                    isSubmitting
+                      ? 'text-slate-600 cursor-not-allowed'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>ย้อนกลับ</span>
@@ -3244,16 +3319,36 @@ export default function SmeFanRegistration({
 
                 <button
                   type="button"
+                  disabled={isSubmitting || isUploadingSlip || isAnalyzingSlip}
                   onClick={() => {
+                    if (isSubmitting || isSubmittingRef.current || isUploadingSlip || isAnalyzingSlip) return;
                     if (validateStep3()) {
                       handleSubmitRegistration();
                     }
                   }}
                   style={primaryButtonStyle}
-                  className="flex items-center space-x-2 px-7 py-3.5 rounded-2xl text-xs font-bold shadow-xl transition-all hover:scale-105 hover:opacity-95"
+                  className={`flex items-center space-x-2 px-7 py-3.5 rounded-2xl text-xs font-bold shadow-xl transition-all ${
+                    isSubmitting || isUploadingSlip || isAnalyzingSlip
+                      ? 'opacity-60 cursor-not-allowed'
+                      : 'hover:scale-105 hover:opacity-95'
+                  }`}
                 >
-                  <Check className="w-4 h-4" />
-                  <span>ยืนยันการลงทะเบียน</span>
+                  {isSubmitting ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                      <span>กำลังบันทึกข้อมูล...</span>
+                    </>
+                  ) : isUploadingSlip || isAnalyzingSlip ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                      <span>กำลังตรวจสอบสลิป...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-4 h-4" />
+                      <span>ยืนยันการลงทะเบียน</span>
+                    </>
+                  )}
                 </button>
               </div>
 
@@ -3367,7 +3462,10 @@ export default function SmeFanRegistration({
           <div className="relative w-full max-w-md bg-slate-900 border border-white/15 rounded-3xl p-6 text-slate-100 shadow-2xl space-y-4">
             <button
               type="button"
-              onClick={() => setDuplicateModalOpen(false)}
+              onClick={() => {
+                setDuplicateModalOpen(false);
+                if (!isEditMode) setExistingAttendee(null);
+              }}
               className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full hover:bg-white/10 transition-colors"
               title="ปิดหน้าต่าง"
             >

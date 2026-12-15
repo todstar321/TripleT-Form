@@ -295,6 +295,8 @@ export async function upsertRegistrationToCloud(reg) {
   try {
     let finalTicketNo = reg.ticketNo;
 
+    let ticketAlreadyExists = false;
+
     // Safety Collision Guard: Prevent overwriting another person if ticket_no was already claimed
     if (finalTicketNo) {
       try {
@@ -304,11 +306,12 @@ export async function upsertRegistrationToCloud(reg) {
           .eq('ticket_no', finalTicketNo);
 
         if (existingRows && existingRows.length > 0) {
+          ticketAlreadyExists = true;
           const existing = existingRows[0];
           const cleanExistingPhone = (existing.phone || '').replace(/\D/g, '');
           const cleanNewPhone = (reg.phone || '').replace(/\D/g, '');
-          const existingName = (existing.name || '').trim().toLowerCase();
-          const newName = (reg.name || '').trim().toLowerCase();
+          const existingName = (existing.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+          const newName = (reg.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
           const isSamePerson = (
             (cleanExistingPhone && cleanExistingPhone.length >= 8 && cleanExistingPhone === cleanNewPhone) ||
@@ -316,6 +319,7 @@ export async function upsertRegistrationToCloud(reg) {
           );
 
           if (!isSamePerson) {
+            ticketAlreadyExists = false;
             console.warn(`[Collision Guard] Ticket ${finalTicketNo} belongs to "${existing.name}". Assigning new number for "${reg.name}".`);
             const { data: allRows } = await client
               .from('registrations')
@@ -352,6 +356,43 @@ export async function upsertRegistrationToCloud(reg) {
         finalTicketNo = `SME-${String(maxN + 1).padStart(3, '0')}`;
         reg.ticketNo = finalTicketNo;
       } catch (e) {}
+    }
+
+    // Duplicate Registration Guard (for brand-new ticket inserts only):
+    // Prevent creating a second ticket for the same person (same normalized full name)
+    // or the exact same uploaded Cloudinary slip URL from a double-click / slow-network retry.
+    if (!ticketAlreadyExists) {
+      try {
+        const normalizedNewName = (reg.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+        const slipUrl = (reg.paymentSlip || reg.slipUrl || '').trim();
+        const { data: allExisting } = await client
+          .from('registrations')
+          .select('ticket_no, name, payment_slip');
+
+        if (allExisting && allExisting.length > 0) {
+          const duplicateRow = allExisting.find((row) => {
+            const existingName = (row.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+            const sameName = Boolean(normalizedNewName && existingName && normalizedNewName === existingName);
+            const sameSlip = Boolean(
+              slipUrl &&
+              slipUrl.startsWith('http') &&
+              row.payment_slip &&
+              row.payment_slip.trim() === slipUrl
+            );
+            return sameName || sameSlip;
+          });
+
+          if (duplicateRow) {
+            console.warn(
+              `[Duplicate Guard] Blocked duplicate insert ${finalTicketNo} for "${reg.name}" — already registered as ${duplicateRow.ticket_no}.`
+            );
+            reg.ticketNo = duplicateRow.ticket_no;
+            return true;
+          }
+        }
+      } catch (dupErr) {
+        console.warn('Duplicate guard check warning:', dupErr);
+      }
     }
 
     const payload = {
@@ -411,6 +452,28 @@ export async function upsertRegistrationToCloud(reg) {
     return true;
   } catch (err) {
     console.error('upsertRegistrationToCloud caught error:', err);
+    return false;
+  }
+}
+
+// Delete a single registration from Supabase Cloud by ticket_no
+export async function deleteRegistrationFromCloud(ticketNo) {
+  const client = getSupabase();
+  if (!client || !ticketNo) return false;
+
+  try {
+    const { error } = await client
+      .from('registrations')
+      .delete()
+      .eq('ticket_no', ticketNo);
+
+    if (error) {
+      console.error('deleteRegistrationFromCloud Supabase error:', error);
+      throw error;
+    }
+    return true;
+  } catch (err) {
+    console.error('deleteRegistrationFromCloud caught error:', err);
     return false;
   }
 }

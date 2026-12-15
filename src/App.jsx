@@ -24,6 +24,7 @@ import {
   isSupabaseConfigured, 
   fetchRegistrationsFromCloud, 
   upsertRegistrationToCloud,
+  deleteRegistrationFromCloud,
   wipeRegistrationsFromCloud,
   fetchEventConfigFromCloud,
   saveEventConfigToCloud,
@@ -678,9 +679,14 @@ export default function App() {
     }));
   };
 
-  // Handle Add Registration for Form 1 (Optimistic Background sync to Google Sheets & Supabase)
-  const handleAddRegistration = (newTicket) => {
-    setRegistrations(prev => [newTicket, ...prev]);
+  // Handle Add Registration for Form 1 (Syncs to Google Sheets & Supabase, returns Cloud sync promise)
+  const handleAddRegistration = async (newTicket) => {
+    setRegistrations(prev => {
+      if (prev.some(r => r.ticketNo === newTicket.ticketNo)) {
+        return prev.map(r => r.ticketNo === newTicket.ticketNo ? { ...r, ...newTicket } : r);
+      }
+      return [newTicket, ...prev];
+    });
 
     // Push asynchronously in background to Google Sheets
     if (eventConfig.googleSheetsUrl) {
@@ -689,12 +695,12 @@ export default function App() {
       });
     }
 
-    // Push asynchronously to Supabase
-    syncTicketToCloud(newTicket);
+    // Push to Supabase and await completion so caller knows cloud persistence finished
+    return await syncTicketToCloud(newTicket);
   };
 
   // Handle Update Registration
-  const handleUpdateRegistration = (updatedTicket) => {
+  const handleUpdateRegistration = async (updatedTicket) => {
     setRegistrations(prev => 
       prev.map(r => r.ticketNo === updatedTicket.ticketNo ? updatedTicket : r)
     );
@@ -707,7 +713,7 @@ export default function App() {
     }
 
     // Push updated ticket to Supabase
-    syncTicketToCloud(updatedTicket);
+    return await syncTicketToCloud(updatedTicket);
   };
 
   // Handle Record Ticket Download (Tracks download count & timestamps per attendee)
@@ -913,9 +919,23 @@ export default function App() {
     });
   };
 
-  // Handle Delete Registration (Owner only)
-  const handleDeleteRegistration = (ticketNo) => {
+  // Handle Delete Registration (Owner only — syncs deletion to Supabase Cloud)
+  const handleDeleteRegistration = async (ticketNo) => {
+    if (!ticketNo) return;
     setRegistrations(prev => prev.filter(r => r.ticketNo !== ticketNo));
+
+    if (isSupabaseConfigured()) {
+      const ok = await deleteRegistrationFromCloud(ticketNo);
+      if (ok) {
+        setLastCloudSync(new Date());
+      } else {
+        alert(`ไม่สามารถลบข้อมูล ${ticketNo} บน Supabase Cloud ได้ กรุณาลองใหม่อีกครั้ง`);
+        const cloudData = await fetchRegistrationsFromCloud();
+        if (cloudData && Array.isArray(cloudData)) {
+          setRegistrations(cloudData);
+        }
+      }
+    }
   };
 
   // Handle Delete Single Slip (Purges image storage while keeping registration record)
