@@ -448,23 +448,26 @@ export default function EventA4PrintModal({
     return list;
   }, [guestItems, eventConfig, registrations]);
 
-  // Dynamic Chunking for Inviter Summary pages (ensure rows fit within A4 height)
+  // Dynamic Chunking for Inviter Summary pages based on actual A4 pixel height (~877px tbody available)
   const chunkInviterSummary = (items) => {
     if (!items || items.length === 0) return [[]];
     const chunks = [];
     let currentChunk = [];
-    let currentWeight = 0;
-    const MAX_WEIGHT_PER_PAGE = 18;
+    let currentHeightPx = 0;
+    const MAX_TBODY_HEIGHT_PX = 840; // Leaves ~37px clean breathing room above bottom footer
 
     for (const item of items) {
-      const itemWeight = Math.max(1.2, 1 + (item.guests?.length || 1) * 0.7);
-      if (currentChunk.length > 0 && currentWeight + itemWeight > MAX_WEIGHT_PER_PAGE) {
+      const guestCount = Math.max(1, item.guests?.length || 1);
+      // Measured row height: ~18px row padding/border + ~17px per guest line (min 36px for single-guest badge row)
+      const estimatedRowHeightPx = Math.max(36, 18 + guestCount * 17);
+
+      if (currentChunk.length > 0 && currentHeightPx + estimatedRowHeightPx > MAX_TBODY_HEIGHT_PX) {
         chunks.push(currentChunk);
         currentChunk = [item];
-        currentWeight = itemWeight;
+        currentHeightPx = estimatedRowHeightPx;
       } else {
         currentChunk.push(item);
-        currentWeight += itemWeight;
+        currentHeightPx += estimatedRowHeightPx;
       }
     }
     if (currentChunk.length > 0) {
