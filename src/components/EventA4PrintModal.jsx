@@ -125,7 +125,8 @@ export default function EventA4PrintModal({
   const [printTimestamp, setPrintTimestamp] = useState(() => getThaiA4ExtractionTime());
   const [zoomMode, setZoomMode] = useState("fit"); // 'fit' | 'actual'
   const [showShareModal, setShowShareModal] = useState(false);
-  const [preparedShareData, setPreparedShareData] = useState(null); // { files, title, text, reason }
+  const [preparedShareData, setPreparedShareData] = useState(null); // { files, pageFiles, title, text, reason }
+  const [readyShareTab, setReadyShareTab] = useState("topics"); // 'topics' | 'batches'
   const [sharedBatchKeys, setSharedBatchKeys] = useState({});
   const [shareErrorMsg, setShareErrorMsg] = useState("");
 
@@ -947,15 +948,208 @@ export default function EventA4PrintModal({
     }
   };
 
+  // Build per-topic header summary text and short badge preview for topic-by-topic LINE sharing
+  const getTopicShortStats = (group) => {
+    const firstPage = group.pages?.[0];
+    if (group.categoryId === 1) {
+      const regTotal = firstPage?.sectionRegGrandTotal || 0;
+      return `รวม ${cat1Items.length} ท่าน • ค่าลงทะเบียน ฿${regTotal.toLocaleString()}`;
+    }
+    if (group.categoryId === 2) {
+      const regTotal = firstPage?.sectionRegGrandTotal || 0;
+      return `${cat2Items.length} ท่าน • ค่าลงทะเบียน ฿${regTotal.toLocaleString()}`;
+    }
+    if (group.categoryId === 3) {
+      const regTotal = firstPage?.sectionRegGrandTotal || 0;
+      return `${cat3Items.length} ท่าน • ค่าลงทะเบียน ฿${regTotal.toLocaleString()}`;
+    }
+    if (group.categoryId === 4) {
+      const guestSong = guestItems.filter((r) => (r.club || "สงสพัท").includes("สงสพัท")).length;
+      const guestRotary = guestItems.filter((r) => (r.club || "").includes("โรตารี่")).length;
+      return `${guestItems.length} ท่าน (สงสพัท ${guestSong} • โรตารี่ ${guestRotary})`;
+    }
+    if (group.categoryId === 5) {
+      return `${inviterSummaryList.length} ท่าน (เชิญแขกรวม ${guestItems.length} คน)`;
+    }
+    if (group.categoryId === 6) {
+      const cashTotal = consolidatedSponsorsList
+        .filter((s) => s.sponsorType === "cash" || Number(s.amount) > 0)
+        .reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+      const itemCnt = consolidatedSponsorsList.filter(
+        (s) => s.sponsorType === "item" || (!s.sponsorType && s.itemName)
+      ).length;
+      return `${consolidatedSponsorsList.length} ราย • เงินสด ฿${cashTotal.toLocaleString()} • ของ ${itemCnt} รายการ`;
+    }
+    if (group.categoryId === 7) {
+      return `${shirtSummary.total} ตัว (ชาย ${shirtSummary.maleTotal} • หญิง ${shirtSummary.femaleTotal} | รับแล้ว ${shirtSummary.received})`;
+    }
+    return `${firstPage?.totalItemsCount || 0} รายการ`;
+  };
+
+  const buildTopicSummaryText = (group, topicIndex, totalTopics) => {
+    const firstPage = group.pages?.[0];
+    const lastPage = group.pages?.[group.pages.length - 1];
+    const startPad = String(firstPage?.pageNumber || 1).padStart(2, "0");
+    const endPad = String(lastPage?.pageNumber || startPad).padStart(2, "0");
+    const pageRangeText =
+      group.pages.length > 1
+        ? `${group.pages.length} แผ่น (แผ่นที่ ${startPad} - ${endPad})`
+        : `1 แผ่น (แผ่นที่ ${startPad})`;
+
+    const iconMap = {
+      1: "📋",
+      2: "🔵",
+      3: "🔴",
+      4: "🟣",
+      5: "🏆",
+      6: "🎁",
+      7: "👕"
+    };
+    const icon = iconMap[group.categoryId] || "📄";
+    let detailLines = "";
+
+    if (group.categoryId === 1) {
+      let c500 = 0;
+      let c250 = 0;
+      let cFree = 0;
+      let totalFee = 0;
+      cat1Items.forEach((row) => {
+        const p = getAttendeePaymentInfo(row);
+        if (p.isFree || p.amount === 0) cFree++;
+        else if (p.amount === 500) { c500++; totalFee += 500; }
+        else if (p.amount === 250) { c250++; totalFee += 250; }
+        else totalFee += p.amount;
+      });
+      detailLines =
+        `• ผู้ลงทะเบียนรวม ${cat1Items.length} ท่าน\n` +
+        `  - สโมสรสงสพัท ${cat2Items.length} ท่าน\n` +
+        `  - สโมสรโรตารี่ ${cat3Items.length} ท่าน\n` +
+        `• ชำระ 500: ${c500} ท่าน | ชำระ 250: ${c250} ท่าน | ฟรี: ${cFree} ท่าน\n` +
+        `• ยอดเงินลงทะเบียนรวม: ${totalFee.toLocaleString()} บาท\n`;
+    } else if (group.categoryId === 2) {
+      const regTotal = firstPage?.sectionRegGrandTotal || 0;
+      const spTotal = firstPage?.sectionSponsorCashGrandTotal || 0;
+      detailLines =
+        `• สมาชิกและแขก สโมสรสงสพัท รวม ${cat2Items.length} ท่าน\n` +
+        `• ยอดเงินลงทะเบียน: ${regTotal.toLocaleString()} บาท\n` +
+        (spTotal > 0 ? `• เงินสนับสนุนเพิ่มเติม: ${spTotal.toLocaleString()} บาท\n` : "");
+    } else if (group.categoryId === 3) {
+      const regTotal = firstPage?.sectionRegGrandTotal || 0;
+      const spTotal = firstPage?.sectionSponsorCashGrandTotal || 0;
+      detailLines =
+        `• สมาชิกและแขก สโมสรโรตารี่ รวม ${cat3Items.length} ท่าน\n` +
+        `• ยอดเงินลงทะเบียน: ${regTotal.toLocaleString()} บาท\n` +
+        (spTotal > 0 ? `• เงินสนับสนุนเพิ่มเติม: ${spTotal.toLocaleString()} บาท\n` : "");
+    } else if (group.categoryId === 4) {
+      const guestSong = guestItems.filter((r) => (r.club || "สงสพัท").includes("สงสพัท")).length;
+      const guestRotary = guestItems.filter((r) => (r.club || "").includes("โรตารี่")).length;
+      const regTotal = firstPage?.sectionRegGrandTotal || 0;
+      detailLines =
+        `• แขกรับเชิญ/ผู้มีเกียรติ รวม ${guestItems.length} ท่าน\n` +
+        `  - สโมสรสงสพัท ${guestSong} ท่าน\n` +
+        `  - สโมสรโรตารี่ ${guestRotary} ท่าน\n` +
+        `• ยอดเงินลงทะเบียนแขก: ${regTotal.toLocaleString()} บาท\n`;
+    } else if (group.categoryId === 5) {
+      const top3 = inviterSummaryList.slice(0, 3);
+      const topLines =
+        top3.length > 0
+          ? top3
+              .map((inv, idx) => {
+                let name = (inv.inviterName || "").trim();
+                if (/^(นาย|นางสาว|นาง)\s*/.test(name)) {
+                  name = name.replace(/^(นาย|นางสาว|นาง)\s*/, "คุณ");
+                } else if (!name.startsWith("คุณ")) {
+                  name = `คุณ${name}`;
+                }
+                const nick = inv.inviterNickname ? ` (${inv.inviterNickname})` : "";
+                return `  ${idx + 1}. ${name}${nick} (${inv.count} คน)`;
+              })
+              .join("\n") + "\n"
+          : "  - ยังไม่มีข้อมูลผู้เชิญแขก\n";
+      detailLines =
+        `• สมาชิกที่เชิญแขกรับเชิญทั้งหมด ${inviterSummaryList.length} ท่าน (รวมแขก ${guestItems.length} ท่าน)\n` +
+        `• ผู้เชิญสูงสุด 3 อันดับแรก:\n` +
+        topLines;
+    } else if (group.categoryId === 6) {
+      const cashList = consolidatedSponsorsList.filter(
+        (s) => s.sponsorType === "cash" || Number(s.amount) > 0
+      );
+      const cashTotal = cashList.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+      const itemCnt = consolidatedSponsorsList.filter(
+        (s) => s.sponsorType === "item" || (!s.sponsorType && s.itemName)
+      ).length;
+      detailLines =
+        `• ผู้สนับสนุนกิจกรรมทั้งหมด ${consolidatedSponsorsList.length} ราย\n` +
+        `  - สนับสนุนเงินสด (${cashList.length} ราย): ${cashTotal.toLocaleString()} บาท\n` +
+        `  - สนับสนุนสิ่งของ/ของรางวัล: ${itemCnt} รายการ\n`;
+    } else if (group.categoryId === 7) {
+      detailLines =
+        `• ผู้ได้รับสิทธิ์เสื้อที่ระลึกทั้งหมด ${shirtSummary.total} ตัว\n` +
+        (shirtSummary.maleTotal > 0
+          ? `  - ชาย (${shirtSummary.maleTotal} ตัว) : ${formatShirtSizeBreakdown(shirtSummary.maleSizes)}\n`
+          : "") +
+        (shirtSummary.femaleTotal > 0
+          ? `  - หญิง (${shirtSummary.femaleTotal} ตัว) : ${formatShirtSizeBreakdown(shirtSummary.femaleSizes)}\n`
+          : "") +
+        (shirtSummary.otherTotal > 0
+          ? `  - ทั่วไป (${shirtSummary.otherTotal} ตัว) : ${formatShirtSizeBreakdown(shirtSummary.otherSizes)}\n`
+          : "") +
+        `  - สถานะรับเสื้อ : รับแล้ว ${shirtSummary.received} / คงเหลือ ${shirtSummary.remaining} ตัว\n`;
+    }
+
+    return (
+      `${icon} [รายงานที่ ${topicIndex + 1}/${totalTopics}] ${group.categoryTitle}\n` +
+      `งานสังสรรค์ปีใหม่ SME FAN 2026\n` +
+      `${printTimestamp.dateStr} | ${printTimestamp.timeStr}\n` +
+      `━━━━━━━━━━\n` +
+      detailLines +
+      `📄 เอกสารแนบ: ${pageRangeText}`
+    );
+  };
+
+  // Share TEXT-ONLY summary synchronously inside a fresh user tap
+  const handleShareTextOnly = async (
+    textToShare,
+    key,
+    title = "สรุปการลงทะเบียนเข้าร่วมกิจกรรมปีใหม่ SME FAN 2026"
+  ) => {
+    if (!textToShare) return;
+    setShareErrorMsg("");
+    try {
+      if (navigator.share) {
+        await navigator.share({ title, text: textToShare });
+        if (key) setSharedBatchKeys((prev) => ({ ...prev, [key]: true }));
+      } else {
+        window.open(`https://line.me/R/msg/text/?${encodeURIComponent(textToShare)}`, "_blank");
+        if (key) setSharedBatchKeys((prev) => ({ ...prev, [key]: true }));
+      }
+    } catch (err) {
+      if (err?.name === "AbortError") return;
+      console.warn("Text share fallback to LINE URL:", err);
+      window.open(`https://line.me/R/msg/text/?${encodeURIComponent(textToShare)}`, "_blank");
+      if (key) setSharedBatchKeys((prev) => ({ ...prev, [key]: true }));
+    }
+  };
+
   // Trigger native share synchronously inside a FRESH user tap (0ms delay -> prevents NotAllowedError)
-  const handleTriggerPreparedShare = async (batchFiles, batchKey, includeSummaryText = true) => {
+  const handleTriggerPreparedShare = async (
+    batchFiles,
+    batchKey,
+    customTextOrBool = true,
+    customTitle = null
+  ) => {
     if (!batchFiles || batchFiles.length === 0) return;
     setShareErrorMsg("");
-    const title = preparedShareData?.title || "สรุปการลงทะเบียนเข้าร่วมกิจกรรมปีใหม่ SME FAN 2026";
-    const text = preparedShareData?.text || lineShareSummaryText;
+    const title = customTitle || preparedShareData?.title || "สรุปการลงทะเบียนเข้าร่วมกิจกรรมปีใหม่ SME FAN 2026";
+    const resolvedText =
+      typeof customTextOrBool === "string"
+        ? customTextOrBool
+        : customTextOrBool === true
+        ? preparedShareData?.text || lineShareSummaryText
+        : "";
 
     try {
-      const payload = includeSummaryText ? { title, text, files: batchFiles } : { title, files: batchFiles };
+      const payload = resolvedText ? { title, text: resolvedText, files: batchFiles } : { title, files: batchFiles };
       let supportsFiles = false;
       try {
         supportsFiles = Boolean(navigator.canShare && navigator.canShare({ files: batchFiles }));
@@ -977,7 +1171,7 @@ export default function EventA4PrintModal({
       console.error("Prepared share error:", err);
       setShareErrorMsg(
         batchFiles.length > 10
-          ? `อุปกรณ์หรือ LINE ไม่รองรับการส่งพร้อมกัน ${batchFiles.length} รูป (${err?.name || "Error"}) กรุณากดส่งแบบแบ่งชุด (ชุดละไม่เกิน 10 รูป) ด้านล่างแทนครับ`
+          ? `อุปกรณ์หรือ LINE ไม่รองรับการส่งพร้อมกัน ${batchFiles.length} รูป (${err?.name || "Error"}) กรุณากดส่งแบบแยกเรื่อง หรือแบ่งชุด (ชุดละไม่เกิน 10 รูป) แทนครับ`
           : `ไม่สามารถเปิดหน้าต่างแชร์ได้ (${err?.message || err?.name || "Error"}) กรุณากดปุ่ม 'บันทึกลงเครื่อง' แทนครับ`
       );
     }
@@ -1088,13 +1282,14 @@ export default function EventA4PrintModal({
     }
   };
 
-  // 2. Share Separated Images (แชร์แยกทุกรูป มีเลขลำดับ 01-N และรองรับแบ่งชุดเมื่อเกิน 10 รูป / หมดเวลา User Gesture)
-  const handleShareSeparatedImages = async () => {
+  // 2. Share Separated Images (เตรียมรูปทั้งหมดแล้วเปิดหน้าศูนย์ควบคุมแชร์: ส่งข้อความอย่างเดียว / แยกส่งตามเรื่อง / แบ่งชุด)
+  const handleShareSeparatedImages = async (initialTab = "topics") => {
     if (isProcessing) return;
     setIsProcessing(true);
 
     try {
       const files = [];
+      const pageFiles = [];
       // 1.5x scale for >8 pages keeps 1191x1685px crispness while cutting render time & RAM nearly in half
       const renderScale = a4Pages.length > 8 ? 1.5 : 2;
 
@@ -1116,6 +1311,7 @@ export default function EventA4PrintModal({
             }
           );
           files.push(file);
+          pageFiles.push({ page, file });
         }
       }
 
@@ -1125,17 +1321,16 @@ export default function EventA4PrintModal({
       }
 
       const shareTitle = "สรุปการลงทะเบียนเข้าร่วมกิจกรรมปีใหม่ SME FAN 2026";
-      const result = await tryOpenNativeShare(files, shareTitle, lineShareSummaryText);
-      if (result.status === "needs_modal") {
-        setSharedBatchKeys({});
-        setShareErrorMsg("");
-        setPreparedShareData({
-          files,
-          title: shareTitle,
-          text: lineShareSummaryText,
-          reason: result.reason
-        });
-      }
+      setSharedBatchKeys({});
+      setShareErrorMsg("");
+      setReadyShareTab(initialTab);
+      setPreparedShareData({
+        files,
+        pageFiles,
+        title: shareTitle,
+        text: lineShareSummaryText,
+        reason: "hub"
+      });
     } catch (err) {
       console.error("Share separated error:", err);
       alert("เกิดข้อผิดพลาดในการเตรียมรูปภาพ: " + (err?.message || "กรุณาลองใหม่อีกครั้ง"));
@@ -3292,32 +3487,69 @@ export default function EventA4PrintModal({
               </button>
             </div>
 
-            <div className="space-y-3">
-              {/* Option: แชร์แยกรูปเข้า LINE */}
+            <div className="space-y-2.5">
+              {/* Option 1: ส่งเฉพาะข้อความสรุปอย่างเดียว (ทันที ไม่ต้องรอสร้างรูป) */}
               <div
                 onClick={() => {
                   setShowShareModal(false);
-                  handleShareSeparatedImages();
+                  handleShareTextOnly(
+                    lineShareSummaryText,
+                    "summary_text",
+                    "สรุปการลงทะเบียนเข้าร่วมกิจกรรมปีใหม่ SME FAN 2026"
+                  );
                 }}
-                className="group relative p-3.5 rounded-2xl bg-gradient-to-r from-emerald-950/70 via-slate-800 to-slate-800/90 border-2 border-emerald-500/60 hover:border-emerald-400 transition-all cursor-pointer hover:scale-[1.02] shadow-lg"
+                className="group relative p-3.5 rounded-2xl bg-gradient-to-r from-teal-950/70 via-slate-800 to-slate-800/90 border-2 border-teal-500/50 hover:border-teal-400 transition-all cursor-pointer hover:scale-[1.01] shadow-lg"
               >
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <div className="flex items-center space-x-1.5">
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-[#06C755] text-white uppercase tracking-wider">
-                      💬 LINE • ส่งแยก {a4Pages.length} แผ่น
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-teal-500 text-slate-950 uppercase tracking-wider">
+                      📝 ข้อความสรุปอย่างเดียว • ส่งทันที
                     </span>
                   </div>
-                  <h4 className="font-bold text-sm text-white group-hover:text-emerald-300 transition-colors flex items-center space-x-1.5">
-                    <span>แชร์แยก {a4Pages.length} รูปเข้า LINE (01 - {String(a4Pages.length).padStart(2, "0")})</span>
+                  <h4 className="font-bold text-sm text-white group-hover:text-teal-300 transition-colors">
+                    ส่งข้อความสรุปภาพรวมเข้า LINE (ไม่มีรูป)
                   </h4>
                   <p className="text-[11px] text-slate-300 leading-relaxed">
-                    ส่งรูปภาพเอกสาร A4 ครบทั้ง {a4Pages.length} แผ่น พร้อมเลขลำดับกำกับ 01 ถึง {String(a4Pages.length).padStart(2, "0")} เปิดอ่านง่าย คมชัด จัดวางกึ่งกลางทุกแถวเหมือนในระบบ
+                    ส่งสรุปยอดผู้ลงทะเบียน ยอดเงิน แขกรับเชิญ ผู้สนับสนุน และเสื้อที่ระลึก เป็นข้อความอย่างเดียวทันที
                   </p>
                 </div>
-                <div className="mt-3 flex items-center justify-between text-xs font-bold text-emerald-400 pt-2 border-t border-emerald-500/20">
+                <div className="mt-2.5 flex items-center justify-between text-xs font-bold text-teal-300 pt-2 border-t border-teal-500/20">
                   <span className="flex items-center space-x-1">
                     <Share2 className="w-3.5 h-3.5" />
-                    <span>กดแชร์แยก {a4Pages.length} รูปเข้า LINE ทันที</span>
+                    <span>กดส่งเฉพาะข้อความสรุปทันที</span>
+                  </span>
+                  <span>➔</span>
+                </div>
+              </div>
+
+              {/* Option 2: เตรียมรูปทั้งหมด -> เลือกส่งแยกตามเรื่อง / แบ่งชุด / ทั้งหมด */}
+              <div
+                onClick={() => {
+                  setShowShareModal(false);
+                  handleShareSeparatedImages("topics");
+                }}
+                className="group relative p-3.5 rounded-2xl bg-gradient-to-r from-emerald-950/70 via-slate-800 to-slate-800/90 border-2 border-emerald-500/60 hover:border-emerald-400 transition-all cursor-pointer hover:scale-[1.01] shadow-lg"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center space-x-1.5 flex-wrap gap-y-1">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-[#06C755] text-white uppercase tracking-wider">
+                      💬 LINE • เตรียมรูป {a4Pages.length} แผ่น
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                      แยกส่งตามเรื่อง / แบ่งชุดได้
+                    </span>
+                  </div>
+                  <h4 className="font-bold text-sm text-white group-hover:text-emerald-300 transition-colors">
+                    เตรียมรูป A4 ทั้ง {a4Pages.length} แผ่น (เลือกส่งเป็นเรื่อง / แบ่งชุด)
+                  </h4>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    สร้างรูปครบทุกแผ่นในครั้งเดียว แล้วเลือกส่งได้อิสระ: ส่งเฉพาะข้อความสรุป, แยกส่งทีละเรื่องพร้อมหัวรายงานสรุป, หรือแบ่งชุดละ 10 รูป
+                  </p>
+                </div>
+                <div className="mt-2.5 flex items-center justify-between text-xs font-bold text-emerald-400 pt-2 border-t border-emerald-500/20">
+                  <span className="flex items-center space-x-1">
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>เตรียมรูปทั้ง {a4Pages.length} แผ่นเพื่อเลือกแชร์เข้า LINE</span>
                   </span>
                   <span>➔</span>
                 </div>
@@ -3329,9 +3561,9 @@ export default function EventA4PrintModal({
                   setShowShareModal(false);
                   handleShareToTelegramSeparated();
                 }}
-                className="group p-3.5 rounded-2xl bg-gradient-to-r from-sky-950/70 via-slate-800 to-slate-800/90 border-2 border-sky-500/60 hover:border-sky-400 transition-all cursor-pointer hover:scale-[1.02] shadow-lg"
+                className="group p-3.5 rounded-2xl bg-gradient-to-r from-sky-950/70 via-slate-800 to-slate-800/90 border-2 border-sky-500/60 hover:border-sky-400 transition-all cursor-pointer hover:scale-[1.01] shadow-lg"
               >
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <div className="flex items-center space-x-1.5">
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-sky-500 text-slate-950 uppercase tracking-wider">
                       ✈️ TELEGRAM
@@ -3344,7 +3576,7 @@ export default function EventA4PrintModal({
                     ส่งรูปเอกสาร A4 ทั้ง {a4Pages.length} แผ่นเรียงลำดับ 01 ถึง {String(a4Pages.length).padStart(2, "0")} ตรงเข้ากลุ่ม <strong>"กิจกรรมปีใหม่ SME FAN"</strong> ทันที พร้อมแคปชันสรุปยอด Real-time
                   </p>
                 </div>
-                <div className="mt-3 flex items-center justify-between text-xs font-bold text-sky-400 pt-2 border-t border-sky-500/20">
+                <div className="mt-2.5 flex items-center justify-between text-xs font-bold text-sky-400 pt-2 border-t border-sky-500/20">
                   <span className="flex items-center space-x-1">
                     <Send className="w-3.5 h-3.5" />
                     <span>กดส่งเข้ากลุ่ม Telegram ทันที</span>
@@ -3385,10 +3617,11 @@ export default function EventA4PrintModal({
       )}
 
       {/* ========================================================= */}
-      {/* READY-TO-SHARE MODAL (Fresh User Gesture + Auto 10-File Batching) */}
+      {/* READY-TO-SHARE HUB MODAL (Text-Only + Topic-by-Topic + 10-File Batching) */}
       {/* ========================================================= */}
       {preparedShareData && (() => {
         const files = preparedShareData.files || [];
+        const pageFiles = preparedShareData.pageFiles || [];
         const totalFiles = files.length;
         const BATCH_SIZE = 10;
         const batches = [];
@@ -3400,6 +3633,42 @@ export default function EventA4PrintModal({
             files: files.slice(start, start + BATCH_SIZE)
           });
         }
+
+        // Group prepared files by report topic (categoryId 1..7)
+        const topicGroups = [];
+        const topicMap = new Map();
+        pageFiles.forEach(({ page, file }) => {
+          if (!topicMap.has(page.categoryId)) {
+            const g = {
+              categoryId: page.categoryId,
+              categoryTitle: page.categoryTitle,
+              headerColorType: page.headerColorType,
+              dataType: page.dataType,
+              pages: [],
+              files: []
+            };
+            topicMap.set(page.categoryId, g);
+            topicGroups.push(g);
+          }
+          const g = topicMap.get(page.categoryId);
+          g.pages.push(page);
+          g.files.push(file);
+        });
+        const hasTopics = topicGroups.length > 1;
+        const activeTab = hasTopics ? readyShareTab : "batches";
+
+        const getTopicDotColor = (colorType) =>
+          colorType === "blue"
+            ? "#3b82f6"
+            : colorType === "red"
+            ? "#ef4444"
+            : colorType === "purple"
+            ? "#8b5cf6"
+            : colorType === "indigo"
+            ? "#6366f1"
+            : colorType === "emerald"
+            ? "#10b981"
+            : "#ec4899";
 
         let canShareAll = false;
         let canShareBatch = false;
@@ -3416,21 +3685,21 @@ export default function EventA4PrintModal({
           canShareBatch = false;
         }
 
-        const isBatchLimitReason = preparedShareData.reason === "batch_limit" || (!canShareAll && canShareBatch);
+        const isSummaryTextSent = Boolean(sharedBatchKeys["summary_text_only"]);
 
         return (
           <div
-            className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn"
+            className="fixed inset-0 z-[80] flex items-center justify-center p-2.5 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn"
             onClick={() => setPreparedShareData(null)}
           >
             <div
-              className="bg-slate-900 border border-emerald-500/40 rounded-2xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4 text-white relative max-h-[90vh] overflow-y-auto"
+              className="bg-slate-900 border border-emerald-500/40 rounded-2xl sm:rounded-3xl max-w-lg w-full p-4 sm:p-5 shadow-2xl space-y-3.5 text-white relative max-h-[92vh] flex flex-col"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}
-              <div className="flex items-center justify-between pb-3 border-b border-white/10">
+              <div className="flex items-center justify-between pb-2.5 border-b border-white/10 shrink-0">
                 <div className="flex items-center space-x-2.5">
-                  <div className="w-10 h-10 rounded-xl bg-[#06C755]/20 border border-[#06C755]/50 flex items-center justify-center text-[#06C755] shrink-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#06C755]/20 border border-[#06C755]/50 flex items-center justify-center text-[#06C755] shrink-0">
                     <Check className="w-5 h-5" />
                   </div>
                   <div>
@@ -3438,9 +3707,7 @@ export default function EventA4PrintModal({
                       เตรียมรูป A4 ครบทั้ง {totalFiles} แผ่นแล้ว!
                     </h3>
                     <p className="text-[11px] text-emerald-300/90">
-                      {isBatchLimitReason
-                        ? `มือถือรองรับส่งพร้อมกันสูงสุด ${BATCH_SIZE} รูป — แบ่งให้เป็น ${batches.length} ชุดแล้วครับ`
-                        : "กดปุ่มด้านล่างเพื่อเปิดหน้าต่างแชร์เข้า LINE ทันที"}
+                      เลือกส่งข้อความสรุป แยกส่งตามเรื่อง หรือแบ่งชุดเข้า LINE ได้ทันที
                     </p>
                   </div>
                 </div>
@@ -3455,72 +3722,232 @@ export default function EventA4PrintModal({
 
               {/* Inline Error Notice if an OS share attempt fails */}
               {shareErrorMsg && (
-                <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-200 leading-relaxed">
+                <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-200 leading-relaxed shrink-0">
                   ⚠️ {shareErrorMsg}
                 </div>
               )}
 
-              {/* Primary Share All Button (if OS supports sharing all N files at once) */}
-              {canShareAll && (
+              {/* Scrollable Main Content */}
+              <div className="overflow-y-auto space-y-3 pr-0.5 flex-1">
+                {/* 1. Dedicated Text-Only Summary Button */}
                 <button
                   type="button"
-                  onClick={() => handleTriggerPreparedShare(files, "all", true)}
-                  className="w-full py-3.5 px-4 rounded-2xl bg-[#06C755] hover:bg-[#05b34c] text-white font-extrabold text-sm shadow-lg shadow-emerald-950/60 flex items-center justify-center space-x-2 transition-all active:scale-95 cursor-pointer"
+                  onClick={() =>
+                    handleShareTextOnly(
+                      preparedShareData.text || lineShareSummaryText,
+                      "summary_text_only",
+                      preparedShareData.title
+                    )
+                  }
+                  className={`w-full py-2.5 px-3.5 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-between transition-all active:scale-95 cursor-pointer border ${
+                    isSummaryTextSent
+                      ? "bg-teal-950/70 text-teal-300 border-teal-500/50"
+                      : "bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white border-teal-400/50 shadow-md"
+                  }`}
                 >
-                  <Share2 className="w-4 h-4 shrink-0" />
-                  <span>
-                    {sharedBatchKeys["all"]
-                      ? `✓ แชร์ทั้งหมด ${totalFiles} แผ่นแล้ว (กดแชร์ซ้ำได้)`
-                      : `แชร์ทั้งหมด ${totalFiles} แผ่นเข้า LINE ทันที`}
+                  <span className="flex items-center space-x-2 text-left">
+                    <span className="text-base leading-none">{isSummaryTextSent ? "✅" : "📝"}</span>
+                    <span>ส่งเฉพาะข้อความสรุปภาพรวม (ข้อความอย่างเดียว)</span>
+                  </span>
+                  <span className="text-[11px] shrink-0 ml-2 font-extrabold">
+                    {isSummaryTextSent ? "ส่งแล้ว ✓" : "ส่ง LINE ➔"}
                   </span>
                 </button>
-              )}
 
-              {/* Batch Share Buttons (for >10 files on Android/Chrome or when LINE limits >10 photos) */}
-              {totalFiles > BATCH_SIZE && canShareBatch && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-[11px] text-slate-300 font-semibold">
-                    <span>
-                      {canShareAll
-                        ? `หรือ แบ่งชุดแชร์ (กรณี LINE รับได้ทีละไม่เกิน ${BATCH_SIZE} รูป):`
-                        : `กดแชร์ทีละชุด (ครบทั้ง ${totalFiles} แผ่น ไม่ต้องรอสร้างรูปใหม่):`}
-                    </span>
+                {/* 2. Mode Tabs: แยกส่งตามเรื่อง vs แบ่งชุด / ทั้งหมด */}
+                {hasTopics && (
+                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950/80 border border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => setReadyShareTab("topics")}
+                      className={`py-2 px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        activeTab === "topics"
+                          ? "bg-[#06C755] text-white shadow"
+                          : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      📑 แยกส่งตามเรื่อง ({topicGroups.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReadyShareTab("batches")}
+                      className={`py-2 px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        activeTab === "batches"
+                          ? "bg-[#06C755] text-white shadow"
+                          : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      📦 แบ่งชุด / ทั้งหมด ({totalFiles})
+                    </button>
                   </div>
+                )}
+
+                {/* TAB A: TOPIC-BY-TOPIC SHARING (7 Reports with per-topic headers) */}
+                {activeTab === "topics" && hasTopics && (
                   <div className="space-y-2">
-                    {batches.map((b) => {
-                      const key = `batch_${b.index}`;
-                      const isDone = Boolean(sharedBatchKeys[key]);
-                      const startPad = String(b.startNum).padStart(2, "0");
-                      const endPad = String(b.endNum).padStart(2, "0");
+                    <p className="text-[11px] text-slate-400 leading-relaxed px-0.5">
+                      💡 แนะนำ: กด <strong className="text-teal-300">"📝 หัวเรื่อง"</strong> เพื่อส่งข้อความสรุปนำก่อน แล้วกด <strong className="text-emerald-300">"🖼️ แชร์รูป"</strong> ในแต่ละเรื่อง จะอ่านง่ายเป็นสัดส่วนในกลุ่ม LINE ครับ
+                    </p>
+
+                    {topicGroups.map((group, idx) => {
+                      const headerKey = `topic_text_${group.categoryId}`;
+                      const imgKey = `topic_img_${group.categoryId}`;
+                      const isHeaderDone = Boolean(sharedBatchKeys[headerKey]);
+                      const isImgDone = Boolean(sharedBatchKeys[imgKey]);
+                      const firstNum = String(group.pages[0]?.pageNumber || 1).padStart(2, "0");
+                      const lastNum = String(group.pages[group.pages.length - 1]?.pageNumber || firstNum).padStart(2, "0");
+                      const rangeLabel = group.pages.length > 1 ? `แผ่น ${firstNum}-${lastNum}` : `แผ่น ${firstNum}`;
+                      const topicText = buildTopicSummaryText(group, idx, topicGroups.length);
+                      const shortStats = getTopicShortStats(group);
+                      const dotColor = getTopicDotColor(group.headerColorType);
+
                       return (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => handleTriggerPreparedShare(b.files, key, b.index === 0)}
-                          className={`w-full py-2.5 px-3.5 rounded-xl font-bold text-xs flex items-center justify-between transition-all active:scale-95 cursor-pointer border ${
-                            isDone
-                              ? "bg-emerald-950/70 text-emerald-300 border-emerald-500/50"
-                              : !canShareAll
-                              ? "bg-[#06C755] hover:bg-[#05b34c] text-white border-emerald-400 shadow-md"
-                              : "bg-slate-800 hover:bg-slate-700 text-white border-white/15"
+                        <div
+                          key={group.categoryId}
+                          className={`p-3 rounded-2xl border transition-all space-y-2 ${
+                            isImgDone
+                              ? "bg-emerald-950/35 border-emerald-500/40"
+                              : "bg-slate-800/80 border-white/10"
                           }`}
                         >
-                          <span className="flex items-center space-x-2">
-                            {isDone ? <Check className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
-                            <span>
-                              ชุดที่ {b.index + 1}: แผ่นที่ {startPad} - {endPad} ({b.files.length} รูป{b.index === 0 ? " + ข้อความสรุป" : ""})
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center space-x-1.5">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: dotColor }}
+                                />
+                                <span className="text-xs font-extrabold text-white leading-snug">
+                                  {idx + 1}. {group.categoryTitle}
+                                </span>
+                              </div>
+                              <p className="text-[10.5px] text-slate-300 mt-0.5 pl-4">
+                                {shortStats}
+                              </p>
+                            </div>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-950/80 text-slate-300 border border-white/10 shrink-0">
+                              {group.files.length} รูป • {rangeLabel}
                             </span>
-                          </span>
-                          <span className="text-[11px] opacity-90">{isDone ? "แชร์แล้ว ✓" : "แชร์ ➔"}</span>
-                        </button>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5 pl-0.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleShareTextOnly(
+                                  topicText,
+                                  headerKey,
+                                  `${group.categoryTitle} - SME FAN 2026`
+                                )
+                              }
+                              className={`py-1.5 px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-center space-x-1 transition-all active:scale-95 cursor-pointer border ${
+                                isHeaderDone
+                                  ? "bg-teal-950/70 text-teal-300 border-teal-500/40"
+                                  : "bg-slate-900 hover:bg-slate-700 text-teal-300 border-teal-500/35"
+                              }`}
+                            >
+                              <span>{isHeaderDone ? "✓ หัวเรื่องแล้ว" : "📝 ส่งหัวเรื่อง"}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleTriggerPreparedShare(
+                                  group.files,
+                                  imgKey,
+                                  topicText,
+                                  `${group.categoryTitle} - SME FAN 2026`
+                                )
+                              }
+                              className={`py-1.5 px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-center space-x-1 transition-all active:scale-95 cursor-pointer border ${
+                                isImgDone
+                                  ? "bg-emerald-950/80 text-emerald-300 border-emerald-500/50"
+                                  : "bg-[#06C755] hover:bg-[#05b34c] text-white border-emerald-400/50 shadow-sm"
+                              }`}
+                            >
+                              <Share2 className="w-3 h-3 shrink-0" />
+                              <span>
+                                {isImgDone
+                                  ? `✓ แชร์ ${group.files.length} รูปแล้ว`
+                                  : `แชร์ ${group.files.length} รูป ➔`}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
                       );
                     })}
                   </div>
-                </div>
-              )}
+                )}
 
-              {/* Desktop / Fallback Download & Open LINE */}
-              <div className="space-y-2 pt-2 border-t border-white/10">
+                {/* TAB B: ALL / 10-FILE BATCHES */}
+                {activeTab === "batches" && (
+                  <div className="space-y-2.5">
+                    {canShareAll && (
+                      <button
+                        type="button"
+                        onClick={() => handleTriggerPreparedShare(files, "all", true)}
+                        className="w-full py-3 px-4 rounded-2xl bg-[#06C755] hover:bg-[#05b34c] text-white font-extrabold text-sm shadow-lg shadow-emerald-950/60 flex items-center justify-center space-x-2 transition-all active:scale-95 cursor-pointer"
+                      >
+                        <Share2 className="w-4 h-4 shrink-0" />
+                        <span>
+                          {sharedBatchKeys["all"]
+                            ? `✓ แชร์ทั้งหมด ${totalFiles} แผ่นแล้ว (กดแชร์ซ้ำได้)`
+                            : `แชร์ทั้งหมด ${totalFiles} แผ่นเข้า LINE ทันที`}
+                        </span>
+                      </button>
+                    )}
+
+                    {totalFiles > BATCH_SIZE && canShareBatch && (
+                      <div className="space-y-2">
+                        <div className="text-[11px] text-slate-300 font-semibold">
+                          {canShareAll
+                            ? `หรือ แบ่งชุดแชร์ (กรณี LINE รับได้ทีละไม่เกิน ${BATCH_SIZE} รูป):`
+                            : `กดแชร์ทีละชุด (ครบทั้ง ${totalFiles} แผ่น ไม่ต้องรอสร้างรูปใหม่):`}
+                        </div>
+                        <div className="space-y-2">
+                          {batches.map((b) => {
+                            const key = `batch_${b.index}`;
+                            const isDone = Boolean(sharedBatchKeys[key]);
+                            const startPad = String(b.startNum).padStart(2, "0");
+                            const endPad = String(b.endNum).padStart(2, "0");
+                            return (
+                              <button
+                                key={key}
+                                type="button"
+                                onClick={() => handleTriggerPreparedShare(b.files, key, b.index === 0)}
+                                className={`w-full py-2.5 px-3.5 rounded-xl font-bold text-xs flex items-center justify-between transition-all active:scale-95 cursor-pointer border ${
+                                  isDone
+                                    ? "bg-emerald-950/70 text-emerald-300 border-emerald-500/50"
+                                    : !canShareAll
+                                    ? "bg-[#06C755] hover:bg-[#05b34c] text-white border-emerald-400 shadow-md"
+                                    : "bg-slate-800 hover:bg-slate-700 text-white border-white/15"
+                                }`}
+                              >
+                                <span className="flex items-center space-x-2">
+                                  {isDone ? <Check className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
+                                  <span>
+                                    ชุดที่ {b.index + 1}: แผ่นที่ {startPad} - {endPad} ({b.files.length} รูป{b.index === 0 ? " + ข้อความสรุป" : ""})
+                                  </span>
+                                </span>
+                                <span className="text-[11px] opacity-90">{isDone ? "แชร์แล้ว ✓" : "แชร์ ➔"}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {!canShareAll && !canShareBatch && (
+                      <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 leading-relaxed">
+                        💡 อุปกรณ์/เบราว์เซอร์นี้ไม่รองรับการส่งหลายไฟล์พร้อมกันโดยตรง สามารถกด <strong>"บันทึกลงเครื่อง"</strong> ด้านล่าง หรือกด <strong>"ส่งเฉพาะข้อความสรุป"</strong> ด้านบนได้เลยครับ
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Footer Utility Bar */}
+              <div className="space-y-2 pt-2.5 border-t border-white/10 shrink-0">
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -3551,31 +3978,15 @@ export default function EventA4PrintModal({
                   </button>
                 </div>
 
-                {!canShareAll && !canShareBatch && (
+                <div className="flex justify-end">
                   <button
                     type="button"
-                    onClick={() => {
-                      window.open(
-                        `https://line.me/R/msg/text/?${encodeURIComponent(preparedShareData.text || lineShareSummaryText)}`,
-                        "_blank"
-                      );
-                    }}
-                    className="w-full py-2.5 px-4 rounded-xl bg-[#06C755] hover:bg-[#05b34c] text-white font-bold text-xs flex items-center justify-center space-x-1.5 transition-colors cursor-pointer"
+                    onClick={() => setPreparedShareData(null)}
+                    className="py-1.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-colors cursor-pointer"
                   >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>เปิด LINE เพื่อส่งข้อความสรุป</span>
+                    ปิดหน้าต่างนี้
                   </button>
-                )}
-              </div>
-
-              <div className="pt-1 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setPreparedShareData(null)}
-                  className="py-1.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-colors cursor-pointer"
-                >
-                  ปิดหน้าต่างนี้
-                </button>
+                </div>
               </div>
             </div>
           </div>
