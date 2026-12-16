@@ -87,7 +87,7 @@ export default function EventPublicDataSheetModal({
           itemQuantity: "",
           itemNote: "",
           source: "เงินสนับสนุนพร้อมลงทะเบียน",
-          createdAt: r.createdAt || r.timestamp || new Date().toISOString()
+          createdAt: r.createdAt || r.timestamp || ""
         });
       }
     });
@@ -107,11 +107,37 @@ export default function EventPublicDataSheetModal({
         itemQuantity: s.itemQuantity || "",
         itemNote: s.itemNote || "",
         source: s.source === "registration_excess" ? "เงินสนับสนุนพร้อมลงทะเบียน" : "สนับสนุนกิจกรรม",
-        createdAt: s.createdAt || new Date().toISOString()
+        createdAt: s.createdAt || ""
       });
     });
 
-    return list;
+    const getTimeMs = (s) => {
+      if (s?.createdAt) {
+        const parsed = Date.parse(s.createdAt);
+        if (!Number.isNaN(parsed)) return parsed;
+      }
+      if (typeof s?.id === "string") {
+        const match = s.id.match(/^sp_(\d+)_/);
+        if (match) {
+          const ms = Number(match[1]);
+          if (!Number.isNaN(ms)) return ms;
+        }
+      }
+      return Number.MAX_SAFE_INTEGER;
+    };
+
+    return list.sort((a, b) => {
+      const isCashA = a.sponsorType === "cash" || Number(a.amount) > 0;
+      const isCashB = b.sponsorType === "cash" || Number(b.amount) > 0;
+      if (isCashA !== isCashB) return isCashA ? -1 : 1;
+      if (isCashA && isCashB) {
+        const amountDiff = (Number(b.amount) || 0) - (Number(a.amount) || 0);
+        if (amountDiff !== 0) return amountDiff;
+      }
+      const timeDiff = getTimeMs(a) - getTimeMs(b);
+      if (timeDiff !== 0) return timeDiff;
+      return (a.name || "").localeCompare(b.name || "", "th");
+    });
   }, [registrations, liveSponsors]);
 
   // 2. Filter Attendees by Selected Main Club Tab and Search Query

@@ -66,6 +66,48 @@ function formatShirtSizeBreakdown(entries) {
   return entries.map((e) => `${e.size}(${e.count})`).join(", ");
 }
 
+function getSponsorTimestampMs(s) {
+  if (!s) return Number.MAX_SAFE_INTEGER;
+  if (s.createdAt) {
+    const parsed = Date.parse(s.createdAt);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  if (typeof s.id === "string") {
+    const match = s.id.match(/^sp_(\d+)_/);
+    if (match) {
+      const ms = Number(match[1]);
+      if (!Number.isNaN(ms)) return ms;
+    }
+  }
+  if (s.timestamp) {
+    const parsed = Date.parse(s.timestamp);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return Number.MAX_SAFE_INTEGER;
+}
+
+function sortSponsorsForReport(list) {
+  return [...(list || [])].sort((a, b) => {
+    const isCashA = a?.sponsorType === "cash" || Number(a?.amount) > 0;
+    const isCashB = b?.sponsorType === "cash" || Number(b?.amount) > 0;
+
+    // 1. สนับสนุนเป็นจำนวนเงินอยู่ด้านบน สนับสนุนสิ่งของอยู่ด้านล่าง
+    if (isCashA !== isCashB) return isCashA ? -1 : 1;
+
+    // 2. เงินสดเรียงจากจำนวนเงินมากไปน้อย
+    if (isCashA && isCashB) {
+      const amountDiff = (Number(b?.amount) || 0) - (Number(a?.amount) || 0);
+      if (amountDiff !== 0) return amountDiff;
+    }
+
+    // 3. จำนวนเงินเท่ากัน หรือเป็นสิ่งของ ให้เรียงจากผู้ลงทะเบียนสนับสนุนก่อนขึ้นก่อน
+    const timeDiff = getSponsorTimestampMs(a) - getSponsorTimestampMs(b);
+    if (timeDiff !== 0) return timeDiff;
+
+    return (a?.name || "").localeCompare(b?.name || "", "th");
+  });
+}
+
 export default function EventA4PrintModal({
   isOpen,
   onClose,
@@ -182,12 +224,12 @@ export default function EventA4PrintModal({
           itemQuantity: "",
           itemNote: "",
           source: "เงินสนับสนุนพร้อมลงทะเบียน",
-          createdAt: r.createdAt || r.timestamp || new Date().toISOString()
+          createdAt: r.createdAt || r.timestamp || ""
         });
       }
     });
 
-    return list;
+    return sortSponsorsForReport(list);
   }, [sponsors, registrations]);
 
   // Helper to extract registration payment information:
@@ -2129,7 +2171,7 @@ export default function EventA4PrintModal({
               <tbody>
                 {page.items.map((row, rIdx) => {
                   const rowNum = page.startIndex + rIdx;
-                  const isCash = row.sponsorType === "cash";
+                  const isCash = row.sponsorType === "cash" || Number(row.amount) > 0;
 
                   return (
                     <tr
@@ -3098,7 +3140,7 @@ export default function EventA4PrintModal({
                     <tbody>
                       {pg.items.map((row, rIdx) => {
                         const rowNum = pg.startIndex + rIdx;
-                        const isCash = row.sponsorType === "cash";
+                        const isCash = row.sponsorType === "cash" || Number(row.amount) > 0;
 
                         return (
                           <tr
