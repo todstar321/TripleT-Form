@@ -83,6 +83,9 @@ export default function EventA4PrintModal({
   const [printTimestamp, setPrintTimestamp] = useState(() => getThaiA4ExtractionTime());
   const [zoomMode, setZoomMode] = useState("fit"); // 'fit' | 'actual'
   const [showShareModal, setShowShareModal] = useState(false);
+  const [preparedShareData, setPreparedShareData] = useState(null); // { files, title, text, reason }
+  const [sharedBatchKeys, setSharedBatchKeys] = useState({});
+  const [shareErrorMsg, setShareErrorMsg] = useState("");
 
   // Ref for scroll container to calculate mobile scale
   const containerRef = useRef(null);
@@ -92,7 +95,12 @@ export default function EventA4PrintModal({
 
   // Refresh timestamp when opened & measure container width
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setPreparedShareData(null);
+      setSharedBatchKeys({});
+      setShareErrorMsg("");
+      return;
+    }
     setPrintTimestamp(getThaiA4ExtractionTime());
 
     const updateWidth = () => {
@@ -838,20 +846,142 @@ export default function EventA4PrintModal({
     }
   };
 
-  // 1. Share Merged Long Image (1 รูปยาวต่อเนื่อง เรียง 1 -> 4 เป๊ะ 100% ป้องกันเน็ตส่งสลับ)
+  // Safely convert an A4 page element into a PNG Blob (retries at lower scale if mobile RAM returns null)
+  const renderPageToPngBlob = async (pageElement, preferredScale = 2) => {
+    const canvas = await renderA4PageCanvas(pageElement, preferredScale);
+    const blob = await new Promise((res) => canvas.toBlob(res, "image/png"));
+    releaseCanvas(canvas);
+    if (blob) return blob;
+
+    // Retry at lighter scale if mobile memory was tight
+    const retryCanvas = await renderA4PageCanvas(pageElement, 1.2);
+    const retryBlob = await new Promise((res) => retryCanvas.toBlob(res, "image/png"));
+    releaseCanvas(retryCanvas);
+    return retryBlob;
+  };
+
+  // Attempt native Web Share immediately; if gesture expired (NotAllowedError) or >10-file limit hit,
+  // return { status: "needs_modal" } so the Ready-to-Share modal opens with a fresh user tap!
+  const tryOpenNativeShare = async (files, title, text) => {
+    if (!files || files.length === 0) return { status: "empty" };
+    let canShareAll = false;
+    try {
+      canShareAll = Boolean(navigator.canShare && navigator.canShare({ files }));
+    } catch (e) {
+      canShareAll = false;
+    }
+
+    if (!canShareAll) {
+      let canShareBatch = false;
+      try {
+        canShareBatch = Boolean(
+          files.length > 10 && navigator.canShare && navigator.canShare({ files: files.slice(0, 10) })
+        );
+      } catch (e) {
+        canShareBatch = false;
+      }
+      return {
+        status: "needs_modal",
+        reason: canShareBatch ? "batch_limit" : "unsupported"
+      };
+    }
+
+    try {
+      setProgressText("กำลังเปิดหน้าต่างแชร์เข้า LINE...");
+      await navigator.share({ title, text, files });
+      return { status: "shared" };
+    } catch (err) {
+      if (err?.name === "AbortError") {
+        return { status: "cancelled" };
+      }
+      console.warn("Native share deferred to fresh-gesture modal:", err);
+      return {
+        status: "needs_modal",
+        reason: err?.name === "NotAllowedError" ? "gesture_expired" : "share_error"
+      };
+    }
+  };
+
+  // Trigger native share synchronously inside a FRESH user tap (0ms delay -> prevents NotAllowedError)
+  const handleTriggerPreparedShare = async (batchFiles, batchKey, includeSummaryText = true) => {
+    if (!batchFiles || batchFiles.length === 0) return;
+    setShareErrorMsg("");
+    const title = preparedShareData?.title || "สรุปการลงทะเบียนเข้าร่วมกิจกรรมปีใหม่ SME FAN 2026";
+    const text = preparedShareData?.text || lineShareSummaryText;
+
+    try {
+      const payload = includeSummaryText ? { title, text, files: batchFiles } : { title, files: batchFiles };
+      let supportsFiles = false;
+      try {
+        supportsFiles = Boolean(navigator.canShare && navigator.canShare({ files: batchFiles }));
+      } catch (e) {
+        supportsFiles = false;
+      }
+
+      if (supportsFiles) {
+        await navigator.share(payload);
+        setSharedBatchKeys((prev) => ({ ...prev, [batchKey]: true }));
+      } else if (navigator.share) {
+        await navigator.share({ files: batchFiles });
+        setSharedBatchKeys((prev) => ({ ...prev, [batchKey]: true }));
+      } else {
+        setShareErrorMsg("เบราว์เซอร์นี้ไม่รองรับการแชร์ไฟล์โดยตรง กรุณากดปุ่ม 'บันทึกรูปทั้งหมดลงเครื่อง' ด้านล่างแทนครับ");
+      }
+    } catch (err) {
+      if (err?.name === "AbortError") return;
+      console.error("Prepared share error:", err);
+      setShareErrorMsg(
+        batchFiles.length > 10
+          ? `อุปกรณ์หรือ LINE ไม่รองรับการส่งพร้อมกัน ${batchFiles.length} รูป (${err?.name || "Error"}) กรุณากดส่งแบบแบ่งชุด (ชุดละไม่เกิน 10 รูป) ด้านล่างแทนครับ`
+          : `ไม่สามารถเปิดหน้าต่างแชร์ได้ (${err?.message || err?.name || "Error"}) กรุณากดปุ่ม 'บันทึกลงเครื่อง' แทนครับ`
+      );
+    }
+  };
+
+  // Download all prepared files from the Ready-to-Share modal
+  const handleDownloadPreparedFiles = async () => {
+    const files = preparedShareData?.files || [];
+    if (files.length === 0 || isProcessing) return;
+    setIsProcessing(true);
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        setProgressText(`กำลังบันทึกรูปที่ ${i + 1}/${files.length}...`);
+        const url = URL.createObjectURL(file);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = file.name;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        await new Promise((r) => setTimeout(r, 350));
+      }
+      setProgressText("บันทึกรูปภาพครบทุกแผ่นแล้ว!");
+      await new Promise((r) => setTimeout(r, 700));
+    } finally {
+      setIsProcessing(false);
+      setProgressText("");
+    }
+  };
+
+  // 1. Share Merged Long Image (1 รูปยาวต่อเนื่อง เรียง 1 -> N ป้องกันเน็ตส่งสลับ)
   const handleShareMergedLongImage = async () => {
     if (isProcessing) return;
     setIsProcessing(true);
 
     try {
+      // Cap scale so combined canvas height stays safely under iOS Safari's 16,384px limit
+      const maxSafeScale = Math.min(1.5, Math.floor((14000 / Math.max(1, a4Pages.length * 1123)) * 100) / 100);
+      const safeScale = Math.max(0.85, maxSafeScale);
+
       const canvases = [];
       for (let i = 0; i < a4Pages.length; i++) {
         const page = a4Pages[i];
         setProgressText(`กำลังเตรียมแผ่นที่ ${i + 1}/${a4Pages.length} เพื่อรวมเป็นรูปเดียว...`);
         const el = document.getElementById(`a4-page-render-${page.pageNumber}`);
         if (el) {
-          // 1.5x scale keeps combined canvas safely under iOS Safari limits while remaining crisp
-          const c = await renderA4PageCanvas(el, 1.5);
+          const c = await renderA4PageCanvas(el, safeScale);
           canvases.push(c);
         }
       }
@@ -881,6 +1011,10 @@ export default function EventA4PrintModal({
       setProgressText("กำลังเตรียมไฟล์รูปภาพส่งเข้า LINE...");
       const blob = await new Promise((res) => mergedCanvas.toBlob(res, "image/png"));
       releaseCanvas(mergedCanvas);
+      if (!blob) {
+        alert("ไม่สามารถสร้างรูปภาพรวมได้เนื่องจากมีจำนวนหน้ามากเกินความจำของเครื่อง กรุณาใช้แบบ 'แชร์แยกรูป' แทนครับ");
+        return;
+      }
 
       const file = new File(
         [blob],
@@ -888,46 +1022,44 @@ export default function EventA4PrintModal({
         { type: "image/png" }
       );
 
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        setProgressText("กำลังเปิดหน้าต่างแชร์เข้า LINE...");
-        await navigator.share({
-          title: "สรุปการลงทะเบียนเข้าร่วมกิจกรรมปีใหม่ SME FAN 2026",
+      const shareTitle = "สรุปการลงทะเบียนเข้าร่วมกิจกรรมปีใหม่ SME FAN 2026";
+      const result = await tryOpenNativeShare([file], shareTitle, lineShareSummaryText);
+      if (result.status === "needs_modal") {
+        setSharedBatchKeys({});
+        setShareErrorMsg("");
+        setPreparedShareData({
+          files: [file],
+          title: shareTitle,
           text: lineShareSummaryText,
-          files: [file]
+          reason: result.reason
         });
-      } else {
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(file);
-        link.download = file.name;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        window.open(`https://line.me/R/msg/text/?${encodeURIComponent(lineShareSummaryText)}`, "_blank");
       }
     } catch (err) {
-      console.log("Share merged error/cancelled:", err);
+      console.error("Share merged error:", err);
+      alert("เกิดข้อผิดพลาดในการสร้างรูปภาพ: " + (err?.message || "กรุณาลองใหม่อีกครั้ง"));
     } finally {
       setIsProcessing(false);
       setProgressText("");
     }
   };
 
-  // 2. Share Separated Images (แชร์แยก 4 รูป มีเลขลำดับ 01-04 และ Timestamp กำกับ)
+  // 2. Share Separated Images (แชร์แยกทุกรูป มีเลขลำดับ 01-N และรองรับแบ่งชุดเมื่อเกิน 10 รูป / หมดเวลา User Gesture)
   const handleShareSeparatedImages = async () => {
     if (isProcessing) return;
     setIsProcessing(true);
 
     try {
       const files = [];
+      // 1.5x scale for >8 pages keeps 1191x1685px crispness while cutting render time & RAM nearly in half
+      const renderScale = a4Pages.length > 8 ? 1.5 : 2;
 
       for (let i = 0; i < a4Pages.length; i++) {
         const page = a4Pages[i];
         setProgressText(`กำลังเตรียมรูป A4 แผ่นที่ ${i + 1}/${a4Pages.length}...`);
         const el = document.getElementById(`a4-page-render-${page.pageNumber}`);
         if (el) {
-          const canvas = await renderA4PageCanvas(el, 2);
-          const blob = await new Promise((res) => canvas.toBlob(res, "image/png"));
-          releaseCanvas(canvas);
+          const blob = await renderPageToPngBlob(el, renderScale);
+          if (!blob) continue;
           const cleanTitle = page.categoryTitle.replace(/[\s/\\:]+/g, "_");
           const padNum = String(page.pageNumber).padStart(2, "0");
           const file = new File(
@@ -942,28 +1074,26 @@ export default function EventA4PrintModal({
         }
       }
 
-      if (navigator.canShare && navigator.canShare({ files })) {
-        setProgressText("กำลังเปิดหน้าต่างแชร์เข้า LINE...");
-        await navigator.share({
-          title: "สรุปการลงทะเบียนเข้าร่วมกิจกรรมปีใหม่ SME FAN 2026",
+      if (files.length === 0) {
+        alert("ไม่พบเอกสารสำหรับสร้างรูปภาพ กรุณาลองใหม่อีกครั้ง");
+        return;
+      }
+
+      const shareTitle = "สรุปการลงทะเบียนเข้าร่วมกิจกรรมปีใหม่ SME FAN 2026";
+      const result = await tryOpenNativeShare(files, shareTitle, lineShareSummaryText);
+      if (result.status === "needs_modal") {
+        setSharedBatchKeys({});
+        setShareErrorMsg("");
+        setPreparedShareData({
+          files,
+          title: shareTitle,
           text: lineShareSummaryText,
-          files: files
+          reason: result.reason
         });
-      } else {
-        setProgressText("กำลังดาวน์โหลดรูปภาพทั้งหมดลงเครื่อง...");
-        for (const file of files) {
-          const link = document.createElement("a");
-          link.href = URL.createObjectURL(file);
-          link.download = file.name;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          await new Promise((r) => setTimeout(r, 400));
-        }
-        window.open(`https://line.me/R/msg/text/?${encodeURIComponent(lineShareSummaryText)}`, "_blank");
       }
     } catch (err) {
-      console.log("Share separated error/cancelled:", err);
+      console.error("Share separated error:", err);
+      alert("เกิดข้อผิดพลาดในการเตรียมรูปภาพ: " + (err?.message || "กรุณาลองใหม่อีกครั้ง"));
     } finally {
       setIsProcessing(false);
       setProgressText("");
@@ -980,9 +1110,11 @@ export default function EventA4PrintModal({
       const el = document.getElementById(`a4-page-render-${page.pageNumber}`);
       if (!el) return;
 
-      const canvas = await renderA4PageCanvas(el, 2);
-      const blob = await new Promise((res) => canvas.toBlob(res, "image/png"));
-      releaseCanvas(canvas);
+      const blob = await renderPageToPngBlob(el, 2);
+      if (!blob) {
+        alert("ไม่สามารถสร้างรูปภาพได้ กรุณาลองใหม่อีกครั้ง");
+        return;
+      }
 
       const cleanTitle = page.categoryTitle.replace(/[\s/\\:]+/g, "_");
       const padNum = String(page.pageNumber).padStart(2, "0");
@@ -1009,23 +1141,21 @@ export default function EventA4PrintModal({
         `🔗 ตรวจสอบข้อมูลแบบ Real-time:\n` +
         `https://triple-t-form.vercel.app`;
 
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          title: `${page.categoryTitle} - SME FAN 2026`,
+      const shareTitle = `${page.categoryTitle} - SME FAN 2026`;
+      const result = await tryOpenNativeShare([file], shareTitle, singlePageSummary);
+      if (result.status === "needs_modal") {
+        setSharedBatchKeys({});
+        setShareErrorMsg("");
+        setPreparedShareData({
+          files: [file],
+          title: shareTitle,
           text: singlePageSummary,
-          files: [file]
+          reason: result.reason
         });
-      } else {
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(file);
-        link.download = filename;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        window.open(`https://line.me/R/msg/text/?${encodeURIComponent(singlePageSummary)}`, "_blank");
       }
     } catch (err) {
-      console.log("Share single page error:", err);
+      console.error("Share single page error:", err);
+      alert("เกิดข้อผิดพลาดในการสร้างรูปภาพ: " + (err?.message || "กรุณาลองใหม่อีกครั้ง"));
     } finally {
       setIsProcessing(false);
       setProgressText("");
@@ -3208,6 +3338,204 @@ export default function EventA4PrintModal({
           </div>
         </div>
       )}
+
+      {/* ========================================================= */}
+      {/* READY-TO-SHARE MODAL (Fresh User Gesture + Auto 10-File Batching) */}
+      {/* ========================================================= */}
+      {preparedShareData && (() => {
+        const files = preparedShareData.files || [];
+        const totalFiles = files.length;
+        const BATCH_SIZE = 10;
+        const batches = [];
+        for (let start = 0; start < totalFiles; start += BATCH_SIZE) {
+          batches.push({
+            index: batches.length,
+            startNum: start + 1,
+            endNum: Math.min(start + BATCH_SIZE, totalFiles),
+            files: files.slice(start, start + BATCH_SIZE)
+          });
+        }
+
+        let canShareAll = false;
+        let canShareBatch = false;
+        try {
+          canShareAll = Boolean(navigator.canShare && navigator.canShare({ files }));
+        } catch (e) {
+          canShareAll = false;
+        }
+        try {
+          canShareBatch = Boolean(
+            batches[0] && navigator.canShare && navigator.canShare({ files: batches[0].files })
+          );
+        } catch (e) {
+          canShareBatch = false;
+        }
+
+        const isBatchLimitReason = preparedShareData.reason === "batch_limit" || (!canShareAll && canShareBatch);
+
+        return (
+          <div
+            className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn"
+            onClick={() => setPreparedShareData(null)}
+          >
+            <div
+              className="bg-slate-900 border border-emerald-500/40 rounded-2xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4 text-white relative max-h-[90vh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between pb-3 border-b border-white/10">
+                <div className="flex items-center space-x-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-[#06C755]/20 border border-[#06C755]/50 flex items-center justify-center text-[#06C755] shrink-0">
+                    <Check className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-sm sm:text-base text-white">
+                      เตรียมรูป A4 ครบทั้ง {totalFiles} แผ่นแล้ว!
+                    </h3>
+                    <p className="text-[11px] text-emerald-300/90">
+                      {isBatchLimitReason
+                        ? `มือถือรองรับส่งพร้อมกันสูงสุด ${BATCH_SIZE} รูป — แบ่งให้เป็น ${batches.length} ชุดแล้วครับ`
+                        : "กดปุ่มด้านล่างเพื่อเปิดหน้าต่างแชร์เข้า LINE ทันที"}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreparedShareData(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Inline Error Notice if an OS share attempt fails */}
+              {shareErrorMsg && (
+                <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-200 leading-relaxed">
+                  ⚠️ {shareErrorMsg}
+                </div>
+              )}
+
+              {/* Primary Share All Button (if OS supports sharing all N files at once) */}
+              {canShareAll && (
+                <button
+                  type="button"
+                  onClick={() => handleTriggerPreparedShare(files, "all", true)}
+                  className="w-full py-3.5 px-4 rounded-2xl bg-[#06C755] hover:bg-[#05b34c] text-white font-extrabold text-sm shadow-lg shadow-emerald-950/60 flex items-center justify-center space-x-2 transition-all active:scale-95 cursor-pointer"
+                >
+                  <Share2 className="w-4 h-4 shrink-0" />
+                  <span>
+                    {sharedBatchKeys["all"]
+                      ? `✓ แชร์ทั้งหมด ${totalFiles} แผ่นแล้ว (กดแชร์ซ้ำได้)`
+                      : `แชร์ทั้งหมด ${totalFiles} แผ่นเข้า LINE ทันที`}
+                  </span>
+                </button>
+              )}
+
+              {/* Batch Share Buttons (for >10 files on Android/Chrome or when LINE limits >10 photos) */}
+              {totalFiles > BATCH_SIZE && canShareBatch && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px] text-slate-300 font-semibold">
+                    <span>
+                      {canShareAll
+                        ? `หรือ แบ่งชุดแชร์ (กรณี LINE รับได้ทีละไม่เกิน ${BATCH_SIZE} รูป):`
+                        : `กดแชร์ทีละชุด (ครบทั้ง ${totalFiles} แผ่น ไม่ต้องรอสร้างรูปใหม่):`}
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    {batches.map((b) => {
+                      const key = `batch_${b.index}`;
+                      const isDone = Boolean(sharedBatchKeys[key]);
+                      const startPad = String(b.startNum).padStart(2, "0");
+                      const endPad = String(b.endNum).padStart(2, "0");
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => handleTriggerPreparedShare(b.files, key, b.index === 0)}
+                          className={`w-full py-2.5 px-3.5 rounded-xl font-bold text-xs flex items-center justify-between transition-all active:scale-95 cursor-pointer border ${
+                            isDone
+                              ? "bg-emerald-950/70 text-emerald-300 border-emerald-500/50"
+                              : !canShareAll
+                              ? "bg-[#06C755] hover:bg-[#05b34c] text-white border-emerald-400 shadow-md"
+                              : "bg-slate-800 hover:bg-slate-700 text-white border-white/15"
+                          }`}
+                        >
+                          <span className="flex items-center space-x-2">
+                            {isDone ? <Check className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
+                            <span>
+                              ชุดที่ {b.index + 1}: แผ่นที่ {startPad} - {endPad} ({b.files.length} รูป{b.index === 0 ? " + ข้อความสรุป" : ""})
+                            </span>
+                          </span>
+                          <span className="text-[11px] opacity-90">{isDone ? "แชร์แล้ว ✓" : "แชร์ ➔"}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Desktop / Fallback Download & Open LINE */}
+              <div className="space-y-2 pt-2 border-t border-white/10">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyText}
+                    className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-xs flex items-center justify-center space-x-1.5 transition-colors cursor-pointer"
+                  >
+                    {copiedText ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span className="text-emerald-400">คัดลอกแล้ว</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>คัดลอกข้อความสรุป</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadPreparedFiles}
+                    disabled={isProcessing}
+                    className="py-2 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/30 font-bold text-xs flex items-center justify-center space-x-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>บันทึกลงเครื่อง ({totalFiles})</span>
+                  </button>
+                </div>
+
+                {!canShareAll && !canShareBatch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.open(
+                        `https://line.me/R/msg/text/?${encodeURIComponent(preparedShareData.text || lineShareSummaryText)}`,
+                        "_blank"
+                      );
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#06C755] hover:bg-[#05b34c] text-white font-bold text-xs flex items-center justify-center space-x-1.5 transition-colors cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>เปิด LINE เพื่อส่งข้อความสรุป</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="pt-1 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setPreparedShareData(null)}
+                  className="py-1.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  ปิดหน้าต่างนี้
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
