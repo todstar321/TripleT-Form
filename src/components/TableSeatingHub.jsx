@@ -212,7 +212,15 @@ export default function TableSeatingHub({
   const [draggingItemId, setDraggingItemId] = useState(null);
   const [hoverCell, setHoverCell] = useState(null); // { x, y }
   const [tapMoveItemId, setTapMoveItemId] = useState(null); // Touch-friendly move mode
-  const [gridZoom, setGridZoom] = useState(1); // 1 = auto-fit to screen width (0.75..1.6 multiplier)
+  const [gridZoom, setGridZoom] = useState(1); // 1 = auto-fit to screen width (0.5..4.0 multiplier)
+  const [gridColsDraft, setGridColsDraft] = useState(() => String(seatingPlan?.gridCols || 10));
+  const [gridRowsDraft, setGridRowsDraft] = useState(() => String(seatingPlan?.gridRows || 10));
+  useEffect(() => {
+    setGridColsDraft(String(seatingPlan?.gridCols || 10));
+  }, [seatingPlan?.gridCols]);
+  useEffect(() => {
+    setGridRowsDraft(String(seatingPlan?.gridRows || 10));
+  }, [seatingPlan?.gridRows]);
 
   // Responsive Blueprint Auto-Fit Observers (Phone, iPad, Desktop & Kiosk Fullscreen)
   const normalCanvasWrapRef = useRef(null);
@@ -572,16 +580,36 @@ export default function TableSeatingHub({
 
   const handleGridResize = (nextCols, nextRows) => {
     if (!isOwner) return;
-    const cols = Math.max(8, Math.min(20, nextCols));
-    const rows = Math.max(6, Math.min(16, nextRows));
+    const parsedCols = parseInt(nextCols, 10);
+    const parsedRows = parseInt(nextRows, 10);
+    if (isNaN(parsedCols) || isNaN(parsedRows)) {
+      setGridColsDraft(String(seatingPlan.gridCols || 10));
+      setGridRowsDraft(String(seatingPlan.gridRows || 10));
+      return;
+    }
+
+    const cols = Math.max(4, parsedCols);
+    const rows = Math.max(4, parsedRows);
+
+    // Safety guard only against accidental extreme inputs that could freeze the browser
+    if (cols * rows > 10000) {
+      showToast("ขนาดตารางรวมสูงสุด 10,000 ช่อง เพื่อป้องกันหน้าจอค้าง (เช่น 100×100 ช่อง)", "amber");
+      setGridColsDraft(String(seatingPlan.gridCols || 10));
+      setGridRowsDraft(String(seatingPlan.gridRows || 10));
+      return;
+    }
 
     // Check if any placed item would fall outside the new grid bounds
     const overflow = (seatingPlan.items || []).find((it) => it.x + it.w > cols || it.y + it.h > rows);
     if (overflow) {
       showToast(`ไม่สามารถย่อขนาดได้ เพราะ "${overflow.label}" อยู่นอกขอบเขต (${cols}×${rows}) กรุณาย้ายหรือลบออกก่อน`, "rose");
+      setGridColsDraft(String(seatingPlan.gridCols || 10));
+      setGridRowsDraft(String(seatingPlan.gridRows || 10));
       return;
     }
 
+    setGridColsDraft(String(cols));
+    setGridRowsDraft(String(rows));
     commitPlan((prev) => ({ ...prev, gridCols: cols, gridRows: rows }));
   };
 
@@ -1611,7 +1639,7 @@ export default function TableSeatingHub({
       const availW = Math.max(240, (normalWrapWidth || fallbackWinW - 40) - 16);
       autoFitScale = Math.min(1, availW / naturalWidth);
     }
-    const effectiveScale = Math.max(0.25, Math.min(1.6, autoFitScale * gridZoom));
+    const effectiveScale = Math.max(kioskView ? 0.1 : 0.15, Math.min(2.0, autoFitScale * gridZoom));
     const scaledWidth = Math.ceil(naturalWidth * effectiveScale);
     const scaledHeight = Math.ceil(naturalHeight * effectiveScale);
 
@@ -1664,7 +1692,9 @@ export default function TableSeatingHub({
             <div className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-[10px] font-bold text-slate-200 mr-1">
               <button
                 type="button"
-                onClick={() => setGridZoom((z) => Math.max(0.75, Number((z - 0.1).toFixed(2))))}
+                onClick={() =>
+                  setGridZoom((z) => Math.max(0.5, Number((z - (z > 1.5 ? 0.25 : 0.1)).toFixed(2))))
+                }
                 className="p-0.5 hover:text-amber-300 cursor-pointer"
                 title="ย่อสเกลผังห้อง"
               >
@@ -1680,7 +1710,9 @@ export default function TableSeatingHub({
               </button>
               <button
                 type="button"
-                onClick={() => setGridZoom((z) => Math.min(1.6, Number((z + 0.1).toFixed(2))))}
+                onClick={() =>
+                  setGridZoom((z) => Math.min(4.0, Number((z + (z >= 1.5 ? 0.25 : 0.1)).toFixed(2))))
+                }
                 className="p-0.5 hover:text-amber-300 cursor-pointer"
                 title="ขยายสเกลผังห้อง"
               >
@@ -1822,59 +1854,69 @@ export default function TableSeatingHub({
                   gap: `${gridGap}px`
                 }}
               >
-                {/* Background Scale Cells */}
-                {Array.from({ length: rows * cols }, (_, idx) => {
-                  const x = idx % cols;
-                  const y = Math.floor(idx / cols);
-                  const isHovered = hoverCell && hoverCell.x === x && hoverCell.y === y;
-                  const canDropHere =
-                    isEditMode &&
-                    isOwner &&
-                    ((activeTool !== "select" &&
-                      canPlaceItem(seatingPlan.items, cols, rows, x, y, 1, 1)) ||
-                      (tapMoveItemId &&
-                        (() => {
-                          const mv = seatingPlan.items.find((i) => i.id === tapMoveItemId);
-                          return mv && canPlaceItem(seatingPlan.items, cols, rows, x, y, mv.w, mv.h, mv.id);
-                        })()));
+                {/* Background Scale Cells (CSS grid overlay in view mode for huge rooms to keep rendering instant) */}
+                {!(isEditMode && isOwner) && rows * cols > 500 ? (
+                  <div
+                    className="pointer-events-none absolute inset-1.5 rounded-lg"
+                    style={{
+                      backgroundImage: `linear-gradient(to right, rgba(226,232,240,0.45) 1px, transparent 1px), linear-gradient(to bottom, rgba(226,232,240,0.45) 1px, transparent 1px)`,
+                      backgroundSize: `${cellSize + gridGap}px ${cellSize + gridGap}px`
+                    }}
+                  />
+                ) : (
+                  Array.from({ length: rows * cols }, (_, idx) => {
+                    const x = idx % cols;
+                    const y = Math.floor(idx / cols);
+                    const isHovered = hoverCell && hoverCell.x === x && hoverCell.y === y;
+                    const canDropHere =
+                      isEditMode &&
+                      isOwner &&
+                      ((activeTool !== "select" &&
+                        canPlaceItem(seatingPlan.items, cols, rows, x, y, 1, 1)) ||
+                        (tapMoveItemId &&
+                          (() => {
+                            const mv = seatingPlan.items.find((i) => i.id === tapMoveItemId);
+                            return mv && canPlaceItem(seatingPlan.items, cols, rows, x, y, mv.w, mv.h, mv.id);
+                          })()));
 
-                  return (
-                    <div
-                      key={`cell_${x}_${y}`}
-                      style={{ gridColumn: `${x + 1} / span 1`, gridRow: `${y + 1} / span 1` }}
-                      onClick={() => handleGridCellClick(x, y)}
-                      onMouseEnter={() => isEditMode && setHoverCell({ x, y })}
-                      onMouseLeave={() => isEditMode && setHoverCell(null)}
-                      onDragOver={(e) => {
-                        if (isEditMode && isOwner && draggingItemId) {
+                    return (
+                      <div
+                        key={`cell_${x}_${y}`}
+                        style={{ gridColumn: `${x + 1} / span 1`, gridRow: `${y + 1} / span 1` }}
+                        onClick={() => handleGridCellClick(x, y)}
+                        onMouseEnter={() => isEditMode && setHoverCell({ x, y })}
+                        onMouseLeave={() => isEditMode && setHoverCell(null)}
+                        onDragOver={(e) => {
+                          if (isEditMode && isOwner && draggingItemId) {
+                            e.preventDefault();
+                            setHoverCell({ x, y });
+                          }
+                        }}
+                        onDrop={(e) => {
                           e.preventDefault();
-                          setHoverCell({ x, y });
-                        }
-                      }}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        if (isEditMode && isOwner && draggingItemId) {
-                          handleMoveItemTo(draggingItemId, x, y);
-                          setDraggingItemId(null);
-                          setHoverCell(null);
-                        }
-                      }}
-                      className={`rounded-lg border transition-colors select-none flex items-center justify-center ${
-                        isEditMode && isOwner
-                          ? isHovered && canDropHere
-                            ? "border-emerald-400 bg-emerald-50 cursor-crosshair"
-                            : isHovered && draggingItemId
-                            ? "border-indigo-400 bg-indigo-50"
-                            : "border-dashed border-slate-200 bg-slate-50/50 hover:bg-emerald-50/40 hover:border-emerald-300 cursor-pointer"
-                          : "border-slate-100/90 bg-slate-50/30"
-                      }`}
-                    >
-                      {isEditMode && isOwner && isHovered && activeTool !== "select" && (
-                        <Plus className="w-3.5 h-3.5 text-emerald-500 opacity-70" />
-                      )}
-                    </div>
-                  );
-                })}
+                          if (isEditMode && isOwner && draggingItemId) {
+                            handleMoveItemTo(draggingItemId, x, y);
+                            setDraggingItemId(null);
+                            setHoverCell(null);
+                          }
+                        }}
+                        className={`rounded-lg border transition-colors select-none flex items-center justify-center ${
+                          isEditMode && isOwner
+                            ? isHovered && canDropHere
+                              ? "border-emerald-400 bg-emerald-50 cursor-crosshair"
+                              : isHovered && draggingItemId
+                              ? "border-indigo-400 bg-indigo-50"
+                              : "border-dashed border-slate-200 bg-slate-50/50 hover:bg-emerald-50/40 hover:border-emerald-300 cursor-pointer"
+                            : "border-slate-100/90 bg-slate-50/30"
+                        }`}
+                      >
+                        {isEditMode && isOwner && isHovered && activeTool !== "select" && (
+                          <Plus className="w-3.5 h-3.5 text-emerald-500 opacity-70" />
+                        )}
+                      </div>
+                    );
+                  })
+                )}
 
                 {/* Placed Room Items Overlay */}
                 {(seatingPlan.items || []).map((item) => {
@@ -3187,7 +3229,9 @@ export default function TableSeatingHub({
                   { label: "10×10", c: 10, r: 10 },
                   { label: "12×10", c: 12, r: 10 },
                   { label: "16×10", c: 16, r: 10 },
-                  { label: "20×12", c: 20, r: 12 }
+                  { label: "20×12", c: 20, r: 12 },
+                  { label: "20×20", c: 20, r: 20 },
+                  { label: "24×30", c: 24, r: 30 }
                 ].map((preset) => (
                   <button
                     key={preset.label}
@@ -3203,21 +3247,36 @@ export default function TableSeatingHub({
                   </button>
                 ))}
 
-                {/* Custom Cols / Rows Stepper */}
+                {/* Custom Cols / Rows Stepper + Direct Number Input (Unlimited Width & Depth) */}
                 <div className="flex items-center space-x-1 bg-white rounded-lg border border-amber-200 px-2 py-0.5 text-[11px] font-bold text-slate-700">
                   <span>กว้าง</span>
                   <button
                     type="button"
                     onClick={() => handleGridResize((seatingPlan.gridCols || 10) - 1, seatingPlan.gridRows || 10)}
                     className="p-0.5 hover:bg-slate-100 rounded cursor-pointer"
+                    title="ลดความกว้าง 1 ช่อง"
                   >
                     <Minus className="w-3 h-3" />
                   </button>
-                  <span className="font-mono w-5 text-center">{seatingPlan.gridCols || 10}</span>
+                  <input
+                    type="number"
+                    min={4}
+                    value={gridColsDraft}
+                    onChange={(e) => setGridColsDraft(e.target.value)}
+                    onBlur={() => handleGridResize(gridColsDraft, seatingPlan.gridRows || 10)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    title="พิมพ์จำนวนช่องความกว้างได้ตามต้องการ แล้วกด Enter"
+                    className="font-mono w-11 text-center bg-slate-50 border border-slate-200 rounded px-1 py-0.5 text-[11px] font-bold text-slate-800 focus:outline-none focus:border-amber-500 focus:bg-white [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  />
                   <button
                     type="button"
                     onClick={() => handleGridResize((seatingPlan.gridCols || 10) + 1, seatingPlan.gridRows || 10)}
                     className="p-0.5 hover:bg-slate-100 rounded cursor-pointer"
+                    title="เพิ่มความกว้าง 1 ช่อง"
                   >
                     <Plus className="w-3 h-3" />
                   </button>
@@ -3227,14 +3286,29 @@ export default function TableSeatingHub({
                     type="button"
                     onClick={() => handleGridResize(seatingPlan.gridCols || 10, (seatingPlan.gridRows || 10) - 1)}
                     className="p-0.5 hover:bg-slate-100 rounded cursor-pointer"
+                    title="ลดความลึก 1 ช่อง"
                   >
                     <Minus className="w-3 h-3" />
                   </button>
-                  <span className="font-mono w-5 text-center">{seatingPlan.gridRows || 10}</span>
+                  <input
+                    type="number"
+                    min={4}
+                    value={gridRowsDraft}
+                    onChange={(e) => setGridRowsDraft(e.target.value)}
+                    onBlur={() => handleGridResize(seatingPlan.gridCols || 10, gridRowsDraft)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    title="พิมพ์จำนวนช่องความลึกได้ตามต้องการ แล้วกด Enter"
+                    className="font-mono w-11 text-center bg-slate-50 border border-slate-200 rounded px-1 py-0.5 text-[11px] font-bold text-slate-800 focus:outline-none focus:border-amber-500 focus:bg-white [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  />
                   <button
                     type="button"
                     onClick={() => handleGridResize(seatingPlan.gridCols || 10, (seatingPlan.gridRows || 10) + 1)}
                     className="p-0.5 hover:bg-slate-100 rounded cursor-pointer"
+                    title="เพิ่มความลึก 1 ช่อง"
                   >
                     <Plus className="w-3 h-3" />
                   </button>
@@ -3498,7 +3572,7 @@ export default function TableSeatingHub({
         </div>
 
         {/* RIGHT COLUMN (4/12): OWNER ITEM INSPECTOR (when editing) OR ATTENDEE QUEUE */}
-        <div className="xl:col-span-4 space-y-4">
+        <div className="xl:col-span-4 space-y-4 xl:sticky xl:top-4">
           {isOwner && isEditMode ? (
             /* OWNER ITEM PROPERTIES INSPECTOR */
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-4">
