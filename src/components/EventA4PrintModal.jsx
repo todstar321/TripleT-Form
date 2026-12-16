@@ -44,6 +44,27 @@ function getThaiA4ExtractionTime(d = new Date()) {
 
 // 20 rows per page guarantees 20 rows + 2 total rows fits cleanly into 1123px A4 height without cut off
 const ROWS_PER_PAGE = 20;
+// 18 rows per page for shirt summary leaves clean room for the size/gender breakdown card at bottom
+const SHIRT_ROWS_PER_PAGE = 18;
+const SHIRT_SIZE_ORDER = ["XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL"];
+
+function sortShirtSizeEntries(sizeMap) {
+  return Object.entries(sizeMap)
+    .map(([size, count]) => ({ size, count }))
+    .sort((a, b) => {
+      const idxA = SHIRT_SIZE_ORDER.indexOf(a.size.toUpperCase());
+      const idxB = SHIRT_SIZE_ORDER.indexOf(b.size.toUpperCase());
+      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+      if (idxA !== -1) return -1;
+      if (idxB !== -1) return 1;
+      return a.size.localeCompare(b.size, "en");
+    });
+}
+
+function formatShirtSizeBreakdown(entries) {
+  if (!entries || entries.length === 0) return "-";
+  return entries.map((e) => `${e.size}(${e.count})`).join(", ");
+}
 
 export default function EventA4PrintModal({
   isOpen,
@@ -404,7 +425,65 @@ export default function EventA4PrintModal({
 
   const cat4Items = consolidatedSponsorsList;
 
-  // 2. Build Multi-Page A4 Array with Chunking (21 items per page)
+  // เสื้อที่ระลึก: ผู้ได้รับสิทธิ์ทั้งหมด + สรุปยอดแยกตามเพศและไซซ์
+  const shirtItems = useMemo(() => {
+    return sortedRegistrations.filter((r) => Boolean(r.hasShirt));
+  }, [sortedRegistrations]);
+
+  const shirtSummary = useMemo(() => {
+    const maleMap = {};
+    const femaleMap = {};
+    const otherMap = {};
+    const allMap = {};
+    let maleTotal = 0;
+    let femaleTotal = 0;
+    let otherTotal = 0;
+    let received = 0;
+    let songCount = 0;
+    let rotaryCount = 0;
+
+    shirtItems.forEach((r) => {
+      const size = (r.shirtSize || "L").trim().toUpperCase();
+      const gender = (r.shirtGender || "ชาย").trim();
+      allMap[size] = (allMap[size] || 0) + 1;
+
+      if (gender.includes("หญิง")) {
+        femaleTotal++;
+        femaleMap[size] = (femaleMap[size] || 0) + 1;
+      } else if (gender.includes("ชาย")) {
+        maleTotal++;
+        maleMap[size] = (maleMap[size] || 0) + 1;
+      } else {
+        otherTotal++;
+        otherMap[size] = (otherMap[size] || 0) + 1;
+      }
+
+      if (r.shirtReceived) received++;
+      if ((r.club || "").includes("โรตารี่")) {
+        rotaryCount++;
+      } else {
+        songCount++;
+      }
+    });
+
+    const total = shirtItems.length;
+    return {
+      total,
+      received,
+      remaining: Math.max(0, total - received),
+      maleTotal,
+      femaleTotal,
+      otherTotal,
+      maleSizes: sortShirtSizeEntries(maleMap),
+      femaleSizes: sortShirtSizeEntries(femaleMap),
+      otherSizes: sortShirtSizeEntries(otherMap),
+      allSizes: sortShirtSizeEntries(allMap),
+      songCount,
+      rotaryCount
+    };
+  }, [shirtItems]);
+
+  // 2. Build Multi-Page A4 Array with Chunking (20 items per page, 18 for shirt summary)
   const a4Pages = useMemo(() => {
     const pages = [];
 
@@ -412,9 +491,10 @@ export default function EventA4PrintModal({
       categoryId,
       categoryTitle,
       categorySubtitle,
-      headerColorType, // 'pink' | 'blue' | 'red' | 'purple' | 'indigo'
-      dataType, // 'registration' | 'guest' | 'inviterSummary' | 'sponsor'
-      items
+      headerColorType, // 'pink' | 'blue' | 'red' | 'purple' | 'indigo' | 'emerald'
+      dataType, // 'registration' | 'guest' | 'inviterSummary' | 'sponsor' | 'shirtSummary'
+      items,
+      rowsPerPage = ROWS_PER_PAGE
     }) => {
       const sectionRegTotal = (dataType === "registration" || dataType === "guest")
         ? items.reduce((sum, r) => sum + getAttendeePaymentInfo(r).amount, 0)
@@ -430,10 +510,10 @@ export default function EventA4PrintModal({
         ? items.filter((s) => s.sponsorType === "item" || (!s.sponsorType && s.itemName)).length
         : 0;
 
-      const totalPagesForSection = Math.ceil(items.length / ROWS_PER_PAGE) || 1;
+      const totalPagesForSection = Math.ceil(items.length / rowsPerPage) || 1;
 
       for (let p = 0; p < totalPagesForSection; p++) {
-        const pageItems = items.slice(p * ROWS_PER_PAGE, (p + 1) * ROWS_PER_PAGE);
+        const pageItems = items.slice(p * rowsPerPage, (p + 1) * rowsPerPage);
         const pageRegTotal = (dataType === "registration" || dataType === "guest")
           ? pageItems.reduce((sum, r) => sum + getAttendeePaymentInfo(r).amount, 0)
           : 0;
@@ -456,7 +536,7 @@ export default function EventA4PrintModal({
           pageLabel: totalPagesForSection > 1 ? `หน้า ${p + 1}/${totalPagesForSection}` : "หน้า 1/1",
           items: pageItems,
           totalItemsCount: items.length,
-          startIndex: p * ROWS_PER_PAGE + 1,
+          startIndex: p * rowsPerPage + 1,
           sectionRegGrandTotal: sectionRegTotal,
           pageRegTotalAmount: pageRegTotal,
           sectionSponsorCashGrandTotal: sectionSponsorCashTotal,
@@ -539,8 +619,19 @@ export default function EventA4PrintModal({
       items: cat4Items
     });
 
+    // หมวด 7: ตารางสรุปเสื้อที่ระลึก (แผ่นสุดท้าย) - สีเขียวอมฟ้า
+    addSectionPages({
+      categoryId: 7,
+      categoryTitle: "ตารางสรุปเสื้อที่ระลึก",
+      categorySubtitle: "รายชื่อผู้ได้รับสิทธิ์และสรุปยอดจำนวนเสื้อที่ระลึก แยกตามเพศและไซซ์",
+      headerColorType: "emerald",
+      dataType: "shirtSummary",
+      items: shirtItems,
+      rowsPerPage: SHIRT_ROWS_PER_PAGE
+    });
+
     return pages;
-  }, [cat1Items, cat2Items, cat3Items, cat4Items, guestItems, inviterSummaryList]);
+  }, [cat1Items, cat2Items, cat3Items, cat4Items, guestItems, inviterSummaryList, shirtItems]);
 
   // LINE Share Summary Text
   const lineShareSummaryText = useMemo(() => {
@@ -597,6 +688,23 @@ export default function EventA4PrintModal({
 
     const netTotal = totalRegFee + cashSponsorsTotal;
 
+    let shirtTextSection = `------------------------\n`;
+    if (shirtSummary.total > 0) {
+      shirtTextSection += `👕 สรุปเสื้อที่ระลึก : ${shirtSummary.total} ตัว\n`;
+      if (shirtSummary.maleTotal > 0) {
+        shirtTextSection += `  - ชาย (${shirtSummary.maleTotal} ตัว) : ${formatShirtSizeBreakdown(shirtSummary.maleSizes)}\n`;
+      }
+      if (shirtSummary.femaleTotal > 0) {
+        shirtTextSection += `  - หญิง (${shirtSummary.femaleTotal} ตัว) : ${formatShirtSizeBreakdown(shirtSummary.femaleSizes)}\n`;
+      }
+      if (shirtSummary.otherTotal > 0) {
+        shirtTextSection += `  - ทั่วไป (${shirtSummary.otherTotal} ตัว) : ${formatShirtSizeBreakdown(shirtSummary.otherSizes)}\n`;
+      }
+      shirtTextSection += `  - สถานะรับเสื้อ : รับแล้ว ${shirtSummary.received} / คงเหลือ ${shirtSummary.remaining} ตัว\n`;
+    } else {
+      shirtTextSection += `👕 สรุปเสื้อที่ระลึก : ยังไม่มีผู้ได้รับสิทธิ์\n`;
+    }
+
     return (
       `สรุปการลงทะเบียนเข้าร่วมกิจกรรมปีใหม่\n` +
       `${printTimestamp.dateStr}\n` +
@@ -631,6 +739,7 @@ export default function EventA4PrintModal({
       `  - เงินลงทะเบียน ${totalRegFee.toLocaleString()} บาท\n` +
       `  - เงินสนับสนุน  ${cashSponsorsTotal.toLocaleString()} บาท\n` +
       `เงินรับสุทธิ ${netTotal.toLocaleString()} บาท\n` +
+      shirtTextSection +
       `━━━━━━━━━━\n` +
       `🔗 ตรวจสอบข้อมูลแบบ Real-time:\n` +
       `https://triple-t-form.vercel.app`
@@ -642,7 +751,8 @@ export default function EventA4PrintModal({
     cat3Items,
     guestItems,
     inviterSummaryList,
-    consolidatedSponsorsList
+    consolidatedSponsorsList,
+    shirtSummary
   ]);
 
   // Handle Copy Summary Text
@@ -879,13 +989,22 @@ export default function EventA4PrintModal({
       const filename = `${padNum}_แผ่นที่_${page.pageNumber}_${cleanTitle}.png`;
       const file = new File([blob], filename, { type: "image/png" });
 
+      const shirtSingleExtra =
+        page.dataType === "shirtSummary" && shirtSummary.total > 0
+          ? `• ชาย (${shirtSummary.maleTotal} ตัว): ${formatShirtSizeBreakdown(shirtSummary.maleSizes)}\n` +
+            `• หญิง (${shirtSummary.femaleTotal} ตัว): ${formatShirtSizeBreakdown(shirtSummary.femaleSizes)}\n` +
+            (shirtSummary.otherTotal > 0 ? `• ทั่วไป (${shirtSummary.otherTotal} ตัว): ${formatShirtSizeBreakdown(shirtSummary.otherSizes)}\n` : "") +
+            `• สถานะรับเสื้อ: รับแล้ว ${shirtSummary.received} / คงเหลือ ${shirtSummary.remaining} ตัว\n`
+          : "";
+
       const singlePageSummary =
         `${page.categoryTitle} (${page.pageLabel})\n` +
         `งานสังสรรค์ปีใหม่ SME FAN 2026\n` +
         `${printTimestamp.dateStr}\n` +
         `${printTimestamp.timeStr}\n` +
         `━━━━━━━━━━\n` +
-        `• จำนวนรายการในหน้านี้: ${page.items.length} รายการ\n` +
+        `• จำนวนรายการในหน้านี้: ${page.items.length} รายการ (รวมทั้งหมด ${page.totalItemsCount} รายการ)\n` +
+        shirtSingleExtra +
         `━━━━━━━━━━\n` +
         `🔗 ตรวจสอบข้อมูลแบบ Real-time:\n` +
         `https://triple-t-form.vercel.app`;
@@ -919,7 +1038,7 @@ export default function EventA4PrintModal({
     return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   };
 
-  // 3.1 Share All 4 Pages to Telegram Sequentially (ส่งแยก 4 รูปต่อเนื่อง 1 -> 4)
+  // 3.1 Share All Pages to Telegram Sequentially (ส่งแยกทุกรูปต่อเนื่อง 1 -> N)
   const handleShareToTelegramSeparated = async () => {
     if (isProcessing) return;
     setIsProcessing(true);
@@ -932,10 +1051,12 @@ export default function EventA4PrintModal({
     const totalRegs = sortedRegistrations.length;
     const remainingSeats = Math.max(0, maxSeats - totalRegs);
 
-    const cashSponsorsTotal = sponsors
-      .filter((s) => s.sponsorType === "cash")
+    const cashSponsorsTotal = consolidatedSponsorsList
+      .filter((s) => s.sponsorType === "cash" || Number(s.amount) > 0)
       .reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
-    const itemSponsorsCount = sponsors.filter((s) => s.sponsorType === "item").length;
+    const itemSponsorsCount = consolidatedSponsorsList.filter(
+      (s) => s.sponsorType === "item" || (!s.sponsorType && s.itemName)
+    ).length;
 
     try {
       for (let i = 0; i < a4Pages.length; i++) {
@@ -952,11 +1073,29 @@ export default function EventA4PrintModal({
         if (page.categoryId === 1) {
           specificDetail = `👥 <b>ยอดรวมผู้ลงทะเบียน:</b> ${totalRegs} ท่าน (เหลืออีก ${remainingSeats} ที่นั่ง)`;
         } else if (page.categoryId === 2) {
-          specificDetail = `⛳ <b>สมาชิกและแขกผู้มีเกียรติ สโมสรสงสพัท:</b> ${page.items.length} ท่าน`;
+          specificDetail = `⛳ <b>สมาชิกและแขกผู้มีเกียรติ สโมสรสงสพัท:</b> ${cat2Items.length} ท่าน`;
         } else if (page.categoryId === 3) {
-          specificDetail = `⛳ <b>สมาชิกและแขกผู้มีเกียรติ สโมสรโรตารี่:</b> ${page.items.length} ท่าน`;
+          specificDetail = `⛳ <b>สมาชิกและแขกผู้มีเกียรติ สโมสรโรตารี่:</b> ${cat3Items.length} ท่าน`;
         } else if (page.categoryId === 4) {
-          specificDetail = `🎁 <b>ผู้สนับสนุนกิจกรรม:</b> ${sponsors.length} ราย (เงินสด ${cashSponsorsTotal.toLocaleString()} บาท • สิ่งของ ${itemSponsorsCount} รายการ)`;
+          specificDetail = `🌟 <b>แขกรับเชิญและแขกผู้มีเกียรติ:</b> ${guestItems.length} ท่าน`;
+        } else if (page.categoryId === 5) {
+          specificDetail = `🏆 <b>สมาชิกที่เชิญแขกรับเชิญ:</b> ${inviterSummaryList.length} ท่าน (รวมแขก ${guestItems.length} ท่าน)`;
+        } else if (page.categoryId === 6) {
+          specificDetail = `🎁 <b>ผู้สนับสนุนกิจกรรม:</b> ${consolidatedSponsorsList.length} ราย (เงินสด ${cashSponsorsTotal.toLocaleString()} บาท • สิ่งของ ${itemSponsorsCount} รายการ)`;
+        } else if (page.categoryId === 7) {
+          const shirtParts = [];
+          if (shirtSummary.maleTotal > 0) {
+            shirtParts.push(`ชาย (${shirtSummary.maleTotal}): ${escapeHtml(formatShirtSizeBreakdown(shirtSummary.maleSizes))}`);
+          }
+          if (shirtSummary.femaleTotal > 0) {
+            shirtParts.push(`หญิง (${shirtSummary.femaleTotal}): ${escapeHtml(formatShirtSizeBreakdown(shirtSummary.femaleSizes))}`);
+          }
+          if (shirtSummary.otherTotal > 0) {
+            shirtParts.push(`ทั่วไป (${shirtSummary.otherTotal}): ${escapeHtml(formatShirtSizeBreakdown(shirtSummary.otherSizes))}`);
+          }
+          specificDetail =
+            `👕 <b>สรุปเสื้อที่ระลึก:</b> ${shirtSummary.total} ตัว (รับแล้ว ${shirtSummary.received} / คงเหลือ ${shirtSummary.remaining} ตัว)` +
+            (shirtParts.length > 0 ? `\n📏 ${shirtParts.join(" | ")}` : "");
         } else {
           specificDetail = `📋 <b>จำนวนรายการ:</b> ${page.items.length} รายการ`;
         }
@@ -994,9 +1133,9 @@ export default function EventA4PrintModal({
         }
       }
 
-      setProgressText("ส่งรายงานครบทั้ง 4 แผ่นเข้า Telegram สำเร็จเรียบร้อย!");
+      setProgressText(`ส่งรายงานครบทั้ง ${a4Pages.length} แผ่นเข้า Telegram สำเร็จเรียบร้อย!`);
       await new Promise((r) => setTimeout(r, 800));
-      alert("🎉 ส่งรูปเอกสาร A4 ครบทั้ง 4 แผ่นเข้ากลุ่ม Telegram สำเร็จเรียบร้อยแล้ว!");
+      alert(`🎉 ส่งรูปเอกสาร A4 ครบทั้ง ${a4Pages.length} แผ่นเข้ากลุ่ม Telegram สำเร็จเรียบร้อยแล้ว!`);
     } catch (err) {
       console.error("Share to Telegram error:", err);
       alert("เกิดข้อผิดพลาดในการส่งเข้า Telegram: " + err.message);
@@ -1146,6 +1285,225 @@ export default function EventA4PrintModal({
     window.print();
   };
 
+  // Reusable Shirt Summary Table + Gender/Size Breakdown Card (used by A4 canvas & print PDF)
+  const renderShirtSummarySection = (page, headerBgColor) => {
+    const isLastShirtPage = page.sectionPageIndex === page.sectionTotalPages;
+
+    return (
+      <div className="space-y-3">
+        <table className="w-full text-[10.5px] border-collapse">
+          <thead>
+            <tr
+              className="text-white text-left font-bold"
+              style={{ backgroundColor: headerBgColor }}
+            >
+              <th className="py-1.5 px-1 text-center w-8 border border-slate-300">ลำดับ</th>
+              <th className="py-1.5 px-1 text-center w-16 border border-slate-300">เลขที่บัตร</th>
+              <th className="py-1.5 px-2 border border-slate-300">ชื่อ - นามสกุล (ชื่อเล่น)</th>
+              <th className="py-1.5 px-1 text-center w-24 border border-slate-300">ประเภท / สังกัด</th>
+              <th className="py-1.5 px-1 text-center w-24 border border-slate-300">เบอร์โทรศัพท์</th>
+              <th className="py-1.5 px-1 text-center w-14 border border-slate-300">เพศ</th>
+              <th className="py-1.5 px-1 text-center w-16 border border-slate-300">ไซซ์เสื้อ</th>
+              <th className="py-1.5 px-1 text-center w-20 border border-slate-300 whitespace-nowrap">สถานะรับเสื้อ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {page.items.length > 0 ? (
+              page.items.map((row, rIdx) => {
+                const rowNum = page.startIndex + rIdx;
+                const isRotary = (row.club || "").includes("โรตารี่");
+                const isMember = row.regType === "member" || row.regType === "สมาชิก";
+                const gender = (row.shirtGender || "ชาย").trim();
+                const isFemale = gender.includes("หญิง");
+                const size = (row.shirtSize || "L").trim().toUpperCase();
+                const isReceived = Boolean(row.shirtReceived);
+
+                return (
+                  <tr
+                    key={row.ticketNo || rIdx}
+                    className={`border-b border-slate-300 ${
+                      rIdx % 2 === 0 ? "bg-white" : "bg-slate-50"
+                    }`}
+                  >
+                    <td className="pt-1.5 pb-2.5 px-1 text-center font-bold text-slate-500 font-mono border-r border-slate-200 align-middle">
+                      {rowNum}
+                    </td>
+                    <td className="pt-1.5 pb-2.5 px-1 text-center font-bold font-mono text-amber-700 border-r border-slate-200 align-middle whitespace-nowrap">
+                      {row.ticketNo}
+                    </td>
+                    <td className="pt-1.5 pb-2.5 px-2 border-r border-slate-200 align-middle whitespace-nowrap">
+                      <span className="font-bold text-slate-900 block leading-tight whitespace-nowrap">
+                        {row.name}
+                        {row.nickname && (
+                          <span className="font-semibold text-slate-600 ml-1">
+                            ({row.nickname})
+                          </span>
+                        )}
+                      </span>
+                    </td>
+                    <td className="pt-1.5 pb-2.5 px-1 text-center border-r border-slate-200 align-middle whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                          isMember
+                            ? isRotary
+                              ? "bg-rose-100 text-rose-700 border border-rose-300"
+                              : "bg-blue-100 text-blue-700 border border-blue-300"
+                            : "bg-emerald-100 text-emerald-700 border border-emerald-300"
+                        }`}
+                      >
+                        {isMember
+                          ? `สมาชิก${row.club || "สงสพัท"}`
+                          : `แขก (${row.club || "สงสพัท"})`}
+                      </span>
+                    </td>
+                    <td className="pt-1.5 pb-2.5 px-1 text-center font-mono text-slate-700 text-[10px] border-r border-slate-200 align-middle whitespace-nowrap">
+                      {row.phone || "-"}
+                    </td>
+                    <td className="pt-1.5 pb-2.5 px-1 text-center border-r border-slate-200 align-middle whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-bold ${
+                          isFemale
+                            ? "bg-pink-100 text-pink-700 border border-pink-300"
+                            : "bg-sky-100 text-sky-800 border border-sky-300"
+                        }`}
+                      >
+                        {gender}
+                      </span>
+                    </td>
+                    <td className="pt-1.5 pb-2.5 px-1 text-center border-r border-slate-200 align-middle whitespace-nowrap">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded font-mono text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
+                        {size}
+                      </span>
+                    </td>
+                    <td className="pt-1.5 pb-2.5 px-1 text-center align-middle whitespace-nowrap">
+                      {isReceived ? (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                          ✓ รับเสื้อแล้ว
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-slate-100 text-slate-600 border border-slate-300">
+                          รอรับเสื้อ
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })
+            ) : (
+              <tr>
+                <td colSpan={8} className="py-12 text-center text-slate-400 italic">
+                  ยังไม่มีผู้ลงทะเบียนที่ได้รับสิทธิ์เสื้อที่ระลึก
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+
+        {/* สรุปยอดเสื้อที่ระลึกแยกตามเพศและไซซ์ (แสดงท้ายตารางหน้าสุดท้ายของหมวด) */}
+        {isLastShirtPage && (
+          <div className="border-2 border-emerald-600/60 rounded-lg overflow-hidden bg-white">
+            <div
+              className="px-3 py-1.5 text-white flex items-center justify-between text-[10.5px] font-bold"
+              style={{ backgroundColor: "#047857" }}
+            >
+              <span>
+                👕 สรุปจำนวนเสื้อที่ระลึกทั้งหมด {shirtSummary.total} ตัว (ชาย {shirtSummary.maleTotal} ตัว • หญิง {shirtSummary.femaleTotal} ตัว
+                {shirtSummary.otherTotal > 0 ? ` • ทั่วไป ${shirtSummary.otherTotal} ตัว` : ""})
+              </span>
+              <span className="font-mono text-[10px]">
+                รับแล้ว {shirtSummary.received} / คงเหลือ {shirtSummary.remaining} ตัว
+              </span>
+            </div>
+
+            <div className="p-2.5 bg-emerald-50/40 space-y-2 text-[10px]">
+              {/* เสื้อชาย */}
+              <div className="flex items-center flex-wrap gap-1.5">
+                <span className="font-bold text-sky-800 bg-sky-100 border border-sky-300 px-2 py-0.5 rounded w-28 text-center shrink-0">
+                  ชาย ({shirtSummary.maleTotal} ตัว)
+                </span>
+                {shirtSummary.maleSizes.length > 0 ? (
+                  shirtSummary.maleSizes.map((entry) => (
+                    <span
+                      key={`m-${entry.size}`}
+                      className="inline-flex items-center px-2 py-0.5 rounded bg-white border border-sky-200 font-mono text-[10px] text-slate-800"
+                    >
+                      <strong className="text-sky-800 mr-1">{entry.size}</strong>
+                      <span>: {entry.count} ตัว</span>
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-slate-400 italic">ไม่มีรายการ</span>
+                )}
+              </div>
+
+              {/* เสื้อหญิง */}
+              <div className="flex items-center flex-wrap gap-1.5">
+                <span className="font-bold text-pink-800 bg-pink-100 border border-pink-300 px-2 py-0.5 rounded w-28 text-center shrink-0">
+                  หญิง ({shirtSummary.femaleTotal} ตัว)
+                </span>
+                {shirtSummary.femaleSizes.length > 0 ? (
+                  shirtSummary.femaleSizes.map((entry) => (
+                    <span
+                      key={`f-${entry.size}`}
+                      className="inline-flex items-center px-2 py-0.5 rounded bg-white border border-pink-200 font-mono text-[10px] text-slate-800"
+                    >
+                      <strong className="text-pink-800 mr-1">{entry.size}</strong>
+                      <span>: {entry.count} ตัว</span>
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-slate-400 italic">ไม่มีรายการ</span>
+                )}
+              </div>
+
+              {/* เสื้อทั่วไป (ถ้ามี) */}
+              {shirtSummary.otherTotal > 0 && (
+                <div className="flex items-center flex-wrap gap-1.5">
+                  <span className="font-bold text-slate-700 bg-slate-200 border border-slate-300 px-2 py-0.5 rounded w-28 text-center shrink-0">
+                    ทั่วไป ({shirtSummary.otherTotal} ตัว)
+                  </span>
+                  {shirtSummary.otherSizes.map((entry) => (
+                    <span
+                      key={`o-${entry.size}`}
+                      className="inline-flex items-center px-2 py-0.5 rounded bg-white border border-slate-300 font-mono text-[10px] text-slate-800"
+                    >
+                      <strong className="text-slate-900 mr-1">{entry.size}</strong>
+                      <span>: {entry.count} ตัว</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* รวมทุกไซซ์ + แยกสังกัด */}
+              <div className="pt-1.5 border-t border-emerald-200 flex items-center justify-between flex-wrap gap-1.5">
+                <div className="flex items-center flex-wrap gap-1.5">
+                  <span className="font-extrabold text-emerald-900 bg-emerald-200/80 border border-emerald-400 px-2 py-0.5 rounded w-28 text-center shrink-0">
+                    รวมทุกไซซ์ ({shirtSummary.total})
+                  </span>
+                  {shirtSummary.allSizes.length > 0 ? (
+                    shirtSummary.allSizes.map((entry) => (
+                      <span
+                        key={`all-${entry.size}`}
+                        className="inline-flex items-center px-2 py-0.5 rounded bg-emerald-700 text-white font-mono text-[10px] font-bold"
+                      >
+                        {entry.size} : {entry.count}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-slate-400 italic">-</span>
+                  )}
+                </div>
+                <span className="text-[9.5px] font-semibold text-slate-600 font-mono">
+                  สงสพัท {shirtSummary.songCount} ตัว • โรตารี่ {shirtSummary.rotaryCount} ตัว
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const renderPageBody = (page) => {
     const headerBgColor =
       page.headerColorType === "pink"
@@ -1194,7 +1552,9 @@ export default function EventA4PrintModal({
               หมวดหมู่: <strong className="text-slate-900">{page.categoryTitle}</strong> (ทั้งหมด {page.totalItemsCount} รายการ)
             </span>
             <span className="font-mono text-[10px]">
-              แสดงรายการที่ {page.startIndex} - {page.startIndex + page.items.length - 1}
+              {page.items.length > 0
+                ? `แสดงรายการที่ ${page.startIndex} - ${page.startIndex + page.items.length - 1}`
+                : "ไม่มีรายการ"}
             </span>
           </div>
 
@@ -1722,6 +2082,9 @@ export default function EventA4PrintModal({
               </tfoot>
             </table>
           )}
+
+          {/* TABLE: SHIRT SUMMARY DATA */}
+          {page.dataType === "shirtSummary" && renderShirtSummarySection(page, headerBgColor)}
         </div>
 
         {/* Bottom Sheet Footer */}
@@ -1762,6 +2125,8 @@ export default function EventA4PrintModal({
           <div key={page.pageNumber} className="mb-8 shadow-2xl rounded">
             <div
               id={`a4-page-render-${page.pageNumber}`}
+              data-category-id={page.categoryId}
+              data-page-title={page.categoryTitle}
               className="bg-white text-slate-900 p-6 flex flex-col justify-between"
               style={{
                 width: "794px",
@@ -1947,14 +2312,22 @@ export default function EventA4PrintModal({
           className="flex-1 overflow-y-auto px-1 sm:px-6 py-3 sm:py-6 bg-slate-950/70 flex flex-col items-center space-y-4 sm:space-y-8"
         >
           {a4Pages.map((page, idx) => {
-            const isPink = page.headerColorType === "pink";
             const isBlue = page.headerColorType === "blue";
             const isRed = page.headerColorType === "red";
+            const isPurple = page.headerColorType === "purple";
+            const isIndigo = page.headerColorType === "indigo";
+            const isEmerald = page.headerColorType === "emerald";
 
             const headerBgColor = isBlue
               ? "#1d4ed8"
               : isRed
               ? "#dc2626"
+              : isPurple
+              ? "#7c3aed"
+              : isIndigo
+              ? "#4f46e5"
+              : isEmerald
+              ? "#059669"
               : "#db2777";
 
             return (
@@ -2018,6 +2391,8 @@ export default function EventA4PrintModal({
                   >
                     <div
                       id={`a4-page-render-${page.pageNumber}`}
+                      data-category-id={page.categoryId}
+                      data-page-title={page.categoryTitle}
                       className="bg-white text-slate-900 p-6 flex flex-col justify-between"
                       style={{
                         width: "794px",
@@ -2089,6 +2464,7 @@ export default function EventA4PrintModal({
             const isRed = pg.headerColorType === "red";
             const isPurple = pg.headerColorType === "purple";
             const isIndigo = pg.headerColorType === "indigo";
+            const isEmerald = pg.headerColorType === "emerald";
             const headerBgColor = isBlue
               ? "#1d4ed8"
               : isRed
@@ -2097,6 +2473,8 @@ export default function EventA4PrintModal({
               ? "#7c3aed"
               : isIndigo
               ? "#4f46e5"
+              : isEmerald
+              ? "#059669"
               : "#db2777";
 
             return (
@@ -2140,7 +2518,9 @@ export default function EventA4PrintModal({
                     หมวดหมู่: <strong className="text-slate-900">{pg.categoryTitle}</strong> (ทั้งหมด {pg.totalItemsCount} รายการ)
                   </span>
                   <span className="font-mono text-[10px]">
-                    แสดงรายการที่ {pg.startIndex} - {pg.startIndex + pg.items.length - 1}
+                    {pg.items.length > 0
+                      ? `แสดงรายการที่ ${pg.startIndex} - ${pg.startIndex + pg.items.length - 1}`
+                      : "ไม่มีรายการ"}
                   </span>
                 </div>
 
@@ -2684,6 +3064,9 @@ export default function EventA4PrintModal({
                   </table>
                 )}
 
+                {/* Print Shirt Summary Table */}
+                {pg.dataType === "shirtSummary" && renderShirtSummarySection(pg, headerBgColor)}
+
                 {/* Print Sheet Footer */}
                 <div className="pt-3 mt-4 border-t border-slate-300 flex items-center justify-between text-[11px] text-slate-500">
                   <span className="font-semibold text-slate-700">
@@ -2750,10 +3133,10 @@ export default function EventA4PrintModal({
                     </span>
                   </div>
                   <h4 className="font-bold text-sm text-white group-hover:text-emerald-300 transition-colors flex items-center space-x-1.5">
-                    <span>แชร์แยก {a4Pages.length} รูปเข้า LINE (01 - 0{a4Pages.length})</span>
+                    <span>แชร์แยก {a4Pages.length} รูปเข้า LINE (01 - {String(a4Pages.length).padStart(2, "0")})</span>
                   </h4>
                   <p className="text-[11px] text-slate-300 leading-relaxed">
-                    ส่งรูปภาพเอกสาร A4 ครบทั้ง {a4Pages.length} แผ่น พร้อมเลขลำดับกำกับ 01 ถึง 0{a4Pages.length} เปิดอ่านง่าย คมชัด จัดวางกึ่งกลางทุกแถวเหมือนในระบบ
+                    ส่งรูปภาพเอกสาร A4 ครบทั้ง {a4Pages.length} แผ่น พร้อมเลขลำดับกำกับ 01 ถึง {String(a4Pages.length).padStart(2, "0")} เปิดอ่านง่าย คมชัด จัดวางกึ่งกลางทุกแถวเหมือนในระบบ
                   </p>
                 </div>
                 <div className="mt-3 flex items-center justify-between text-xs font-bold text-emerald-400 pt-2 border-t border-emerald-500/20">
@@ -2783,7 +3166,7 @@ export default function EventA4PrintModal({
                     <span>แชร์ส่งเข้ากลุ่ม Telegram (ส่งแยก {a4Pages.length} รูปต่อเนื่อง)</span>
                   </h4>
                   <p className="text-[11px] text-slate-300 leading-relaxed">
-                    ส่งรูปเอกสาร A4 ทั้ง {a4Pages.length} แผ่นเรียงลำดับ 01 ถึง 0{a4Pages.length} ตรงเข้ากลุ่ม <strong>"กิจกรรมปีใหม่ SME FAN"</strong> ทันที พร้อมแคปชันสรุปยอด Real-time
+                    ส่งรูปเอกสาร A4 ทั้ง {a4Pages.length} แผ่นเรียงลำดับ 01 ถึง {String(a4Pages.length).padStart(2, "0")} ตรงเข้ากลุ่ม <strong>"กิจกรรมปีใหม่ SME FAN"</strong> ทันที พร้อมแคปชันสรุปยอด Real-time
                   </p>
                 </div>
                 <div className="mt-3 flex items-center justify-between text-xs font-bold text-sky-400 pt-2 border-t border-sky-500/20">
@@ -2798,7 +3181,7 @@ export default function EventA4PrintModal({
 
             {/* Quick Tip Alert */}
             <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-2.5 text-[11px] text-amber-200/90 leading-relaxed">
-              💡 <strong>ข้อแนะนำ:</strong> การส่งรูปแยก {a4Pages.length} แผ่นเข้า LINE ทุกรูปจะมีเลขลำดับกำกับ 01 ถึง 0{a4Pages.length} ชัดเจน หรือสามารถกด <strong>"แชร์แผ่นนี้"</strong> ในแต่ละแผ่นเพื่อส่งเฉพาะหน้าที่ต้องการได้ทันทีครับ
+              💡 <strong>ข้อแนะนำ:</strong> การส่งรูปแยก {a4Pages.length} แผ่นเข้า LINE ทุกรูปจะมีเลขลำดับกำกับ 01 ถึง {String(a4Pages.length).padStart(2, "0")} ชัดเจน หรือสามารถกด <strong>"แชร์แผ่นนี้"</strong> ในแต่ละแผ่นเพื่อส่งเฉพาะหน้าที่ต้องการได้ทันทีครับ
             </div>
 
             <div className="pt-1 flex items-center justify-between border-t border-white/10">

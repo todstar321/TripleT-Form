@@ -119,7 +119,7 @@ async function main() {
   console.log('📡 Fetching registrations from Supabase...');
   const { data: registrations, error: regErr } = await supabase
     .from('registrations')
-    .select('ticket_no, name, nickname, club, reg_type, amount, payment_status, checked_in');
+    .select('ticket_no, name, nickname, club, reg_type, amount, payment_status, checked_in, has_shirt, shirt_size, shirt_gender, shirt_received');
 
   if (regErr) {
     console.warn('⚠️ Warning: Failed to fetch registrations:', regErr.message);
@@ -129,6 +129,38 @@ async function main() {
   const totalRegs = registeredList.length;
   const maxSeats = Number(schedule.maxSeats || eventConfig.maxSeats || 70);
   const remainingSeats = Math.max(0, maxSeats - totalRegs);
+
+  // Shirt summary stats
+  const shirtRecipients = registeredList.filter((r) => Boolean(r.has_shirt));
+  const shirtReceivedCount = shirtRecipients.filter((r) => Boolean(r.shirt_received)).length;
+  const shirtSizeOrder = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL', '6XL'];
+  const sortSizes = (map) =>
+    Object.entries(map)
+      .sort((a, b) => {
+        const iA = shirtSizeOrder.indexOf(a[0].toUpperCase());
+        const iB = shirtSizeOrder.indexOf(b[0].toUpperCase());
+        if (iA !== -1 && iB !== -1) return iA - iB;
+        if (iA !== -1) return -1;
+        if (iB !== -1) return 1;
+        return a[0].localeCompare(b[0]);
+      })
+      .map(([sz, cnt]) => `${sz}(${cnt})`)
+      .join(', ');
+  const maleShirtMap = {};
+  const femaleShirtMap = {};
+  let maleShirtTotal = 0;
+  let femaleShirtTotal = 0;
+  shirtRecipients.forEach((r) => {
+    const sz = (r.shirt_size || 'L').trim().toUpperCase();
+    const g = (r.shirt_gender || 'ชาย').trim();
+    if (g.includes('หญิง')) {
+      femaleShirtTotal++;
+      femaleShirtMap[sz] = (femaleShirtMap[sz] || 0) + 1;
+    } else {
+      maleShirtTotal++;
+      maleShirtMap[sz] = (maleShirtMap[sz] || 0) + 1;
+    }
+  });
 
   // 3. Fetch Sponsors for Caption Stats
   console.log('📡 Fetching sponsors from Supabase...');
@@ -232,89 +264,109 @@ async function main() {
 
   console.log('⏳ Waiting for A4 modal pages to render...');
   await page.waitForSelector('#a4-page-render-1', { timeout: 30000 });
-  await page.waitForSelector('#a4-page-render-4', { timeout: 30000 });
 
   // Brief pause for full font rasterization and styles
   await new Promise((r) => setTimeout(r, 2000));
 
-  // Reset transform scale to 1.0 for perfect native 794x1123 render
-  await page.evaluate(() => {
-    for (let i = 1; i <= 4; i++) {
-      const el = document.getElementById(`a4-page-render-${i}`);
-      if (el) {
-        el.style.transform = 'none';
-        if (el.parentElement) {
-          el.parentElement.style.width = '794px';
-          el.parentElement.style.height = '1123px';
-          el.parentElement.style.boxShadow = 'none';
-          el.parentElement.style.borderRadius = '0';
-        }
+  // Detect all rendered A4 pages dynamically & reset transform scale to 1.0 for native 794x1123 render
+  const detectedPages = await page.evaluate(() => {
+    const nodes = Array.from(document.querySelectorAll('[id^="a4-page-render-"]'));
+    nodes.sort((a, b) => {
+      const nA = parseInt(a.id.replace('a4-page-render-', ''), 10) || 0;
+      const nB = parseInt(b.id.replace('a4-page-render-', ''), 10) || 0;
+      return nA - nB;
+    });
+    return nodes.map((el) => {
+      el.style.transform = 'none';
+      if (el.parentElement) {
+        el.parentElement.style.width = '794px';
+        el.parentElement.style.height = '1123px';
+        el.parentElement.style.boxShadow = 'none';
+        el.parentElement.style.borderRadius = '0';
       }
-    }
+      const pageNum = parseInt(el.id.replace('a4-page-render-', ''), 10) || 0;
+      return {
+        pageNum,
+        categoryId: parseInt(el.getAttribute('data-category-id') || '0', 10),
+        title: el.getAttribute('data-page-title') || `เอกสารรายงานแผ่นที่ ${pageNum}`
+      };
+    });
   });
+
+  const totalPages = detectedPages.length;
+  console.log(`📑 Detected ${totalPages} A4 pages to capture.`);
 
   // Capture buffers in memory (zero disk storage)
   const pageBuffers = [];
-  for (let i = 1; i <= 4; i++) {
-    const el = await page.$(`#a4-page-render-${i}`);
+  for (const dp of detectedPages) {
+    const el = await page.$(`#a4-page-render-${dp.pageNum}`);
     if (!el) {
-      throw new Error(`Could not find DOM element #a4-page-render-${i}`);
+      throw new Error(`Could not find DOM element #a4-page-render-${dp.pageNum}`);
     }
     await el.scrollIntoView();
     await new Promise((r) => setTimeout(r, 300));
     const buf = await el.screenshot({ type: 'png', omitBackground: false });
-    pageBuffers.push({ pageNum: i, buffer: buf });
-    console.log(`📸 Page ${i}/4 captured in RAM (${buf.length} bytes)`);
+    pageBuffers.push({ ...dp, buffer: buf });
+    console.log(`📸 Page ${dp.pageNum}/${totalPages} (${dp.title}) captured in RAM (${buf.length} bytes)`);
   }
 
   await browser.close();
   console.log('🔒 Browser closed.');
 
   // ====================================================
-  // SEND 4 SEPARATE CONSECUTIVE MESSAGES TO TELEGRAM
+  // SEND ALL SEPARATE CONSECUTIVE MESSAGES TO TELEGRAM
   // ====================================================
-  console.log('✈️ Sending 4 separate consecutive messages to Telegram...');
+  console.log(`✈️ Sending ${totalPages} separate consecutive messages to Telegram...`);
   const timeInfo = formatThaiTimestamp();
 
-  const pageMeta = [
-    {
-      num: 1,
-      title: 'ตารางลงทะเบียน (รวมทุกสังกัด)',
-      detail: `👥 <b>ยอดรวมผู้ลงทะเบียน:</b> ${totalRegs} ท่าน (เหลืออีก ${remainingSeats} ที่นั่ง)`
-    },
-    {
-      num: 2,
-      title: 'ตารางลงทะเบียน สโมสรสงสพัท',
-      detail: `⛳ <b>สมาชิกและแขกผู้มีเกียรติ สโมสรสงสพัท:</b> ${registeredList.filter(r => r.club === 'สงสพัท').length} ท่าน`
-    },
-    {
-      num: 3,
-      title: 'ตารางลงทะเบียน สโมสรโรตารี่',
-      detail: `⛳ <b>สมาชิกและแขกผู้มีเกียรติ สโมสรโรตารี่:</b> ${registeredList.filter(r => r.club === 'โรตารี่').length} ท่าน`
-    },
-    {
-      num: 4,
-      title: 'ตารางรายนามผู้สนับสนุนกิจกรรม',
-      detail: `🎁 <b>ผู้สนับสนุนกิจกรรม:</b> ${sponsors.length} ราย (เงินสด ${cashSponsorsTotal.toLocaleString()} บาท • สิ่งของ ${itemSponsorsCount} รายการ)`
+  const getDetailForCategory = (categoryId) => {
+    if (categoryId === 1) {
+      return `👥 <b>ยอดรวมผู้ลงทะเบียน:</b> ${totalRegs} ท่าน (เหลืออีก ${remainingSeats} ที่นั่ง)`;
     }
-  ];
+    if (categoryId === 2) {
+      return `⛳ <b>สมาชิกและแขกผู้มีเกียรติ สโมสรสงสพัท:</b> ${registeredList.filter((r) => (r.club || 'สงสพัท').includes('สงสพัท')).length} ท่าน`;
+    }
+    if (categoryId === 3) {
+      return `⛳ <b>สมาชิกและแขกผู้มีเกียรติ สโมสรโรตารี่:</b> ${registeredList.filter((r) => (r.club || '').includes('โรตารี่')).length} ท่าน`;
+    }
+    if (categoryId === 4) {
+      const guestCnt = registeredList.filter((r) => r.reg_type && r.reg_type !== 'member' && r.reg_type !== 'สมาชิก').length;
+      return `🌟 <b>แขกรับเชิญและแขกผู้มีเกียรติ:</b> ${guestCnt} ท่าน`;
+    }
+    if (categoryId === 5) {
+      return `🏆 <b>สรุปสมาชิกที่เชิญแขกรับเชิญ</b>`;
+    }
+    if (categoryId === 6) {
+      return `🎁 <b>ผู้สนับสนุนกิจกรรม:</b> ${sponsors.length} ราย (เงินสด ${cashSponsorsTotal.toLocaleString()} บาท • สิ่งของ ${itemSponsorsCount} รายการ)`;
+    }
+    if (categoryId === 7) {
+      const parts = [];
+      if (maleShirtTotal > 0) parts.push(`ชาย (${maleShirtTotal}): ${sortSizes(maleShirtMap)}`);
+      if (femaleShirtTotal > 0) parts.push(`หญิง (${femaleShirtTotal}): ${sortSizes(femaleShirtMap)}`);
+      return (
+        `👕 <b>สรุปเสื้อที่ระลึก:</b> ${shirtRecipients.length} ตัว (รับแล้ว ${shirtReceivedCount} / คงเหลือ ${Math.max(0, shirtRecipients.length - shirtReceivedCount)} ตัว)` +
+        (parts.length > 0 ? `\n📏 ${parts.join(' | ')}` : '')
+      );
+    }
+    return `📋 <b>รายงานสรุปกิจกรรม</b>`;
+  };
 
   for (let i = 0; i < pageBuffers.length; i++) {
     const p = pageBuffers[i];
-    const meta = pageMeta[i];
+    const detail = getDetailForCategory(p.categoryId);
 
-    const caption = 
-      `📄 <b>[แผ่นที่ ${meta.num}/4] ${meta.title}</b>\n` +
+    const caption =
+      `📄 <b>[แผ่นที่ ${p.pageNum}/${totalPages}] ${p.title}</b>\n` +
       `━━━━━━━━━━\n` +
       `🎉 <b>งานสังสรรค์ปีใหม่ SME FAN 2026</b>\n` +
       `⏰ ${timeInfo.dateStr} ${timeInfo.timeStr}\n` +
-      `${meta.detail}\n` +
+      `${detail}\n` +
       `━━━━━━━━━━\n` +
       `🌐 <b>ดูข้อมูลสด:</b> ${APP_URL}`;
 
-    console.log(`📤 Sending Page ${meta.num}/4 to Telegram Chat ID ${chatId}...`);
-    await sendTelegramPhoto(botToken, chatId, p.buffer, caption, `a4_summary_page_${meta.num}.png`);
-    console.log(`✅ Page ${meta.num}/4 delivered successfully!`);
+    console.log(`📤 Sending Page ${p.pageNum}/${totalPages} to Telegram Chat ID ${chatId}...`);
+    await sendTelegramPhoto(botToken, chatId, p.buffer, caption, `a4_summary_page_${p.pageNum}.png`);
+    console.log(`✅ Page ${p.pageNum}/${totalPages} delivered successfully!`);
 
     // Clean up buffer reference
     p.buffer = null;
@@ -326,7 +378,7 @@ async function main() {
   }
 
   console.log('====================================================');
-  console.log('🎉 All 4 A4 pages successfully sent to Telegram!');
+  console.log(`🎉 All ${totalPages} A4 pages successfully sent to Telegram!`);
   console.log('====================================================');
 }
 

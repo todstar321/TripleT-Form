@@ -2876,11 +2876,11 @@ CREATE POLICY "Public Delete All" ON public.registrations FOR DELETE USING (true
                             ⏰ ระบบส่งรายงาน A4 สรุปยอดอัตโนมัติประจำวัน (เวลา 20.00 น.)
                           </h4>
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
-                            ส่งแยก 4 รูปต่อเนื่อง
+                            ส่งแยกทุกแผ่นต่อเนื่อง
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-500">
-                          ส่งสรุปข้อมูลงาน 4 หน้า A4 (รวมทุกสังกัด, สงสพัท, โรตารี่, ผู้สนับสนุน) เข้ากลุ่ม Telegram อัตโนมัติทุกวันเวลา 20.00 น.
+                          ส่งสรุปข้อมูลงานเอกสาร A4 ทุกหมวด (รวมทุกสังกัด, สงสพัท, โรตารี่, แขกรับเชิญ, ผู้เชิญแขก, ผู้สนับสนุน, เสื้อที่ระลึก) เข้ากลุ่ม Telegram อัตโนมัติทุกวันเวลา 20.00 น.
                         </p>
                       </div>
 
@@ -2938,10 +2938,10 @@ CREATE POLICY "Public Delete All" ON public.registrations FOR DELETE USING (true
                         className="px-4 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-indigo-600 to-sky-600 hover:from-indigo-500 hover:to-sky-500 text-white shadow-sm flex items-center space-x-2 transition-all hover:shadow"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        <span>📢 ส่งรายงาน A4 (4 แผ่น) เข้า Telegram ทันที</span>
+                        <span>📢 ส่งรายงาน A4 ทุกแผ่นเข้า Telegram ทันที</span>
                       </button>
                       <span className="text-[11px] text-indigo-700/80 font-medium">
-                        ✨ เรนเดอร์ 4 แผ่นส่งเข้าห้องแชทต่อเนื่องทันที (ไม่บันทึกภาพลงเซิร์ฟเวอร์)
+                        ✨ เรนเดอร์เอกสาร A4 ทุกแผ่น (รวมสรุปเสื้อที่ระลึก) ส่งเข้าห้องแชทต่อเนื่องทันที (ไม่บันทึกภาพลงเซิร์ฟเวอร์)
                       </span>
                     </div>
                   </div>
