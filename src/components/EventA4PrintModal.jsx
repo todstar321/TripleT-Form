@@ -988,24 +988,6 @@ export default function EventA4PrintModal({
 
   const buildTopicSummaryText = (group, topicIndex, totalTopics) => {
     const firstPage = group.pages?.[0];
-    const lastPage = group.pages?.[group.pages.length - 1];
-    const startPad = String(firstPage?.pageNumber || 1).padStart(2, "0");
-    const endPad = String(lastPage?.pageNumber || startPad).padStart(2, "0");
-    const pageRangeText =
-      group.pages.length > 1
-        ? `${group.pages.length} แผ่น (แผ่นที่ ${startPad} - ${endPad})`
-        : `1 แผ่น (แผ่นที่ ${startPad})`;
-
-    const iconMap = {
-      1: "📋",
-      2: "🔵",
-      3: "🔴",
-      4: "🟣",
-      5: "🏆",
-      6: "🎁",
-      7: "👕"
-    };
-    const icon = iconMap[group.categoryId] || "📄";
     let detailLines = "";
 
     if (group.categoryId === 1) {
@@ -1098,12 +1080,11 @@ export default function EventA4PrintModal({
     }
 
     return (
-      `${icon} [รายงานที่ ${topicIndex + 1}/${totalTopics}] ${group.categoryTitle}\n` +
+      `[${topicIndex + 1}/${totalTopics}] ${group.categoryTitle}\n` +
       `งานสังสรรค์ปีใหม่ SME FAN 2026\n` +
       `${printTimestamp.dateStr} | ${printTimestamp.timeStr}\n` +
       `━━━━━━━━━━\n` +
-      detailLines +
-      `📄 เอกสารแนบ: ${pageRangeText}`
+      detailLines.trimEnd()
     );
   };
 
