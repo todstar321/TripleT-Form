@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import { 
   Sparkles, 
+  User,
   UserCheck, 
   UserPlus, 
   Search, 

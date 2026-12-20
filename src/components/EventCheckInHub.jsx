@@ -22,6 +22,7 @@ import {
   Volume2, 
   VolumeX, 
   Shirt, 
+  AlertCircle,
   AlertTriangle, 
   Check, 
   Trash2, 
