@@ -36,6 +36,7 @@ import {
   Printer,
   Medal,
   Crown,
+  Maximize2,
   Image as ImageIcon,
   Copy,
   CheckCheck,
@@ -95,6 +96,7 @@ import {
 import { cleanPhoneNumber } from "../utils/phoneFormatter";
 import { bgAudio } from "../utils/backgroundAudio";
 import { luckyDrawAudio, DRAW_AUDIO_CONFIG } from "../utils/luckyDrawAudio";
+import ContestRevealStage from "./ContestRevealStage";
 
 // Shared singleton AudioContext to prevent lag, browser context exhaustion, and latency
 let sharedAudioCtx = null;
@@ -640,6 +642,7 @@ export default function EventCheckInHub({
   const [isJudgeModalOpen, setIsJudgeModalOpen] = useState(false);
   const [contestSubTab, setContestSubTab] = useState("leaderboard"); // "leaderboard" | "teams" | "judge_qr"
   const [contestCategoryView, setContestCategoryView] = useState("individual"); // "individual" | "team"
+  const [isRevealStageOpen, setIsRevealStageOpen] = useState(false);
   const [contestAwardView, setContestAwardView] = useState("total"); // "total" | "beauty" | "creativity"
   const [copiedLink, setCopiedLink] = useState(false);
   const [judgeQrUrl, setJudgeQrUrl] = useState("");
@@ -2946,22 +2949,34 @@ export default function EventCheckInHub({
 
             </div>
 
-            {/* Quick Live Refresh Button in same row */}
-            <button
-              type="button"
-              onClick={() => {
-                try {
-                  const saved = localStorage.getItem(CONTEST_VOTES_STORAGE_KEY);
-                  setAllJudgeVotes(saved ? JSON.parse(saved) : []);
-                  playAudioEffect("beep");
-                } catch (e) {}
-              }}
-              className="p-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 text-xs flex items-center space-x-1.5 shrink-0 border border-slate-200 cursor-pointer whitespace-nowrap"
-              title="ดึงคะแนนล่าสุดจากกรรมการ"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>รีเฟรชคิวคะแนน</span>
-            </button>
+            {/* Actions: Fullscreen Stage + Quick Live Refresh */}
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsRevealStageOpen(true)}
+                className="p-2 px-3.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-400 hover:to-amber-400 text-white font-bold text-xs flex items-center space-x-1.5 shadow-md shadow-rose-500/20 cursor-pointer whitespace-nowrap transition-all hover:scale-[1.02]"
+                title="เปิดจอใหญ่โหวตแบบลูกโป่ง & ม่านเฉลยผลพร้อมเพลง"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>ขยายเต็มจอโหวต & ม่านเฉลยผล</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    const saved = localStorage.getItem(CONTEST_VOTES_STORAGE_KEY);
+                    setAllJudgeVotes(saved ? JSON.parse(saved) : []);
+                    playAudioEffect("beep");
+                  } catch (e) {}
+                }}
+                className="p-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 text-xs flex items-center space-x-1.5 shrink-0 border border-slate-200 cursor-pointer whitespace-nowrap"
+                title="ดึงคะแนนล่าสุดจากกรรมการ"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>รีเฟรชคิวคะแนน</span>
+              </button>
+            </div>
           </div>
 
           {/* SUBTAB 1: LEADERBOARD */}
@@ -5985,6 +6000,21 @@ export default function EventCheckInHub({
           }}
         />
       )}
+
+      {/* Fullscreen Contest Voting & Reveal Curtain Stage */}
+      <ContestRevealStage
+        isOpen={isRevealStageOpen}
+        onClose={() => setIsRevealStageOpen(false)}
+        registrations={registrations}
+        checkedInList={checkedInList}
+        contestTeams={contestTeams}
+        allJudgeVotes={allJudgeVotes}
+        individualLeaderboard={individualLeaderboard}
+        teamLeaderboard={teamLeaderboard}
+        initialCategory={contestCategoryView}
+        soundEnabled={soundEnabled}
+        onToggleSound={handleToggleSound}
+      />
 
       {/* Admin Survey Test Preview Modal */}
       {isSurveyPreviewOpen && (

@@ -21,6 +21,16 @@ export const DRAW_AUDIO_CONFIG = {
   }
 };
 
+export const CONTEST_REVEAL_AUDIO_CONFIG = {
+  videoId: "jB3fSmHdEG0",
+  url: "https://youtu.be/jB3fSmHdEG0",
+  durationSec: 76, // ~1:16 min
+  countdownStartSec: 45, // start 9..1 countdown at 45s
+  countdownFrom: 9,
+  revealAtSec: 54, // 45 + 9 = 54s
+  label: "1:16 นาที • นับถอยหลัง 9-1 ที่วินาที 45 • เฉลยที่วินาที 54"
+};
+
 class LuckyDrawAudioManager {
   constructor() {
     this.player = null;
