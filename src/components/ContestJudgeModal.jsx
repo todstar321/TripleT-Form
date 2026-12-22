@@ -308,8 +308,8 @@ export default function ContestJudgeModal({
   // Available scores for selection: 5, 4, 3, 2, 1
   const allPoints = [5, 4, 3, 2, 1];
 
-  // Eligible individual candidates: Checked-in attendees
-  const eligibleIndividuals = attendees.filter(r => r.checkedIn || true);
+  // Eligible individual candidates: Checked-in attendees ONLY
+  const eligibleIndividuals = attendees.filter(r => r.checkedIn);
 
   // Filtered lists based on search
   const filteredIndividuals = eligibleIndividuals.filter(r => {
