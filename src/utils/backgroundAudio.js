@@ -148,6 +148,18 @@ class BackgroundAudioManager {
     }
   }
 
+  duck() {
+    if (this.audio && !this.audio.paused) {
+      this.audio.pause();
+    }
+  }
+
+  unduck() {
+    if (!this.userPaused && this.audio && this.audio.paused) {
+      this.audio.play().catch(() => {});
+    }
+  }
+
   toggle() {
     if (!this.audio) {
       this.init();

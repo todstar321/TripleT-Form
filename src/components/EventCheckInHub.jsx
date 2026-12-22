@@ -94,6 +94,7 @@ import {
 } from "../utils/seatingPlanHelper";
 import { cleanPhoneNumber } from "../utils/phoneFormatter";
 import { bgAudio } from "../utils/backgroundAudio";
+import { luckyDrawAudio, DRAW_AUDIO_CONFIG } from "../utils/luckyDrawAudio";
 
 // Shared singleton AudioContext to prevent lag, browser context exhaustion, and latency
 let sharedAudioCtx = null;
@@ -767,6 +768,12 @@ export default function EventCheckInHub({
   const [isSpinning, setIsSpinning] = useState(false);
   const [currentWinner, setCurrentWinner] = useState(null);
   const [displayedCandidate, setDisplayedCandidate] = useState(null);
+  const [drawElapsedSec, setDrawElapsedSec] = useState(0);
+  const [drawAudioError, setDrawAudioError] = useState(false);
+  const drawIntervalRef = useRef(null);
+  const drawRevealTimeoutRef = useRef(null);
+  const drawCountdownIntervalRef = useRef(null);
+  const drawStartTimeRef = useRef(null);
   
   // Grand prize winners history state: [{ id, ticketNo, name, club, prizeName, wonAt }]
   const [grandPrizeWinners, setGrandPrizeWinners] = useState(() => {
@@ -1225,6 +1232,42 @@ export default function EventCheckInHub({
     return [];
   };
 
+  const stopActiveDraw = ({ resetSpin = true } = {}) => {
+    if (drawIntervalRef.current) {
+      clearInterval(drawIntervalRef.current);
+      drawIntervalRef.current = null;
+    }
+    if (drawRevealTimeoutRef.current) {
+      clearTimeout(drawRevealTimeoutRef.current);
+      drawRevealTimeoutRef.current = null;
+    }
+    if (drawCountdownIntervalRef.current) {
+      clearInterval(drawCountdownIntervalRef.current);
+      drawCountdownIntervalRef.current = null;
+    }
+    drawStartTimeRef.current = null;
+    luckyDrawAudio.stop();
+    bgAudio.unduck();
+    setDrawElapsedSec(0);
+    setDrawAudioError(false);
+    if (resetSpin) {
+      setIsSpinning(false);
+    }
+  };
+
+  // Preload YouTube audio API for general & grand draw modes, and cleanup on unmount
+  useEffect(() => {
+    if (drawSubTab === "general" || drawSubTab === "grand") {
+      luckyDrawAudio.warmup();
+    }
+  }, [drawSubTab]);
+
+  useEffect(() => {
+    return () => {
+      stopActiveDraw({ resetSpin: false });
+    };
+  }, []);
+
   const handleStartDraw = () => {
     const pool = getCandidatePool();
     if (pool.length === 0) {
@@ -1232,35 +1275,103 @@ export default function EventCheckInHub({
       return;
     }
 
+    stopActiveDraw({ resetSpin: false });
     setIsSpinning(true);
     setCurrentWinner(null);
+    setDrawAudioError(false);
 
+    const activeAudioCfg = DRAW_AUDIO_CONFIG[drawSubTab];
+    const modeAtStart = drawSubTab;
+
+    const finalizeWinner = () => {
+      if (drawIntervalRef.current) {
+        clearInterval(drawIntervalRef.current);
+        drawIntervalRef.current = null;
+      }
+      if (drawCountdownIntervalRef.current) {
+        clearInterval(drawCountdownIntervalRef.current);
+        drawCountdownIntervalRef.current = null;
+      }
+      const finalWinner = pool[Math.floor(Math.random() * pool.length)];
+      setDisplayedCandidate(finalWinner);
+      setCurrentWinner(finalWinner);
+      setIsSpinning(false);
+      triggerConfetti();
+
+      if (!activeAudioCfg || !soundEnabled) {
+        playAudioEffect("fanfare");
+      }
+
+      // Increment draw count for general mode
+      if (modeAtStart === "general") {
+        setGeneralDrawCounts(prev => ({
+          ...prev,
+          [finalWinner.ticketNo]: (prev[finalWinner.ticketNo] || 0) + 1
+        }));
+      }
+    };
+
+    // Timed YouTube Audio mode for "general" (11s, reveal at 8s) & "grand" (13s, reveal at 12s)
+    if (activeAudioCfg) {
+      const { videoId, durationSec, revealAtSec } = activeAudioCfg;
+      drawStartTimeRef.current = Date.now();
+      setDrawElapsedSec(0);
+
+      // Duck ambient background music while draw track plays
+      if (soundEnabled) {
+        bgAudio.duck();
+      }
+
+      // Play YouTube sound track from 0s to durationSec
+      luckyDrawAudio.play({
+        videoId,
+        startSec: 0,
+        durationSec,
+        muted: !soundEnabled,
+        onEnded: () => {
+          bgAudio.unduck();
+        },
+        onError: () => {
+          setDrawAudioError(true);
+          bgAudio.unduck();
+        }
+      });
+
+      // Spin candidate display until exact reveal second
+      drawIntervalRef.current = setInterval(() => {
+        const randomIdx = Math.floor(Math.random() * pool.length);
+        setDisplayedCandidate(pool[randomIdx]);
+      }, 65);
+
+      // Update live countdown/progress bar
+      drawCountdownIntervalRef.current = setInterval(() => {
+        if (!drawStartTimeRef.current) return;
+        const elapsed = (Date.now() - drawStartTimeRef.current) / 1000;
+        setDrawElapsedSec(Math.min(elapsed, revealAtSec));
+      }, 100);
+
+      // Reveal winner at exact configured second
+      drawRevealTimeoutRef.current = setTimeout(() => {
+        drawRevealTimeoutRef.current = null;
+        setDrawElapsedSec(revealAtSec);
+        finalizeWinner();
+      }, revealAtSec * 1000);
+      return;
+    }
+
+    // Default behavior for other draw modes (gift_exclusive, table_seat)
     let counter = 0;
     const maxSpins = 35 + Math.floor(Math.random() * 15);
     const intervalTime = 60;
 
-    const spinInterval = setInterval(() => {
+    drawIntervalRef.current = setInterval(() => {
       counter++;
       const randomIdx = Math.floor(Math.random() * pool.length);
       setDisplayedCandidate(pool[randomIdx]);
       playAudioEffect("tick");
 
-        if (counter >= maxSpins) {
-        clearInterval(spinInterval);
-        const finalWinner = pool[Math.floor(Math.random() * pool.length)];
-        setDisplayedCandidate(finalWinner);
-        setCurrentWinner(finalWinner);
-        setIsSpinning(false);
-        playAudioEffect("fanfare");
-        triggerConfetti();
-
-        // Increment draw count for general mode
-        if (drawSubTab === "general") {
-          setGeneralDrawCounts(prev => ({
-            ...prev,
-            [finalWinner.ticketNo]: (prev[finalWinner.ticketNo] || 0) + 1
-          }));
-        }
+      if (counter >= maxSpins) {
+        finalizeWinner();
       }
     }, intervalTime);
   };
@@ -1311,6 +1422,7 @@ export default function EventCheckInHub({
   // Confirm Grand Prize Winner
   const handleConfirmGrandPrizeWinner = () => {
     if (!currentWinner) return;
+    stopActiveDraw({ resetSpin: false });
     const newRecord = {
       id: "w_" + Date.now(),
       ticketNo: currentWinner.ticketNo,
@@ -3482,7 +3594,7 @@ export default function EventCheckInHub({
               
               <button
                 type="button"
-                onClick={() => { setDrawSubTab("general"); setCurrentWinner(null); setSearchDrawPool(""); }}
+                onClick={() => { stopActiveDraw(); setDrawSubTab("general"); setCurrentWinner(null); setSearchDrawPool(""); }}
                 className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                   drawSubTab === "general"
                     ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
@@ -3495,7 +3607,7 @@ export default function EventCheckInHub({
 
               <button
                 type="button"
-                onClick={() => { setDrawSubTab("grand"); setCurrentWinner(null); setSearchDrawPool(""); }}
+                onClick={() => { stopActiveDraw(); setDrawSubTab("grand"); setCurrentWinner(null); setSearchDrawPool(""); }}
                 className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                   drawSubTab === "grand"
                     ? "bg-rose-500 text-white shadow-md shadow-rose-500/20"
@@ -3508,7 +3620,7 @@ export default function EventCheckInHub({
 
               <button
                 type="button"
-                onClick={() => { setDrawSubTab("gift_exclusive"); setCurrentWinner(null); setDisplayedCandidate(null); setSearchDrawPool(""); }}
+                onClick={() => { stopActiveDraw(); setDrawSubTab("gift_exclusive"); setCurrentWinner(null); setDisplayedCandidate(null); setSearchDrawPool(""); }}
                 className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                   drawSubTab === "gift_exclusive"
                     ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/20"
@@ -3521,7 +3633,7 @@ export default function EventCheckInHub({
 
               <button
                 type="button"
-                onClick={() => { setDrawSubTab("table_seat"); setCurrentWinner(null); setDisplayedCandidate(null); setSearchDrawPool(""); }}
+                onClick={() => { stopActiveDraw(); setDrawSubTab("table_seat"); setCurrentWinner(null); setDisplayedCandidate(null); setSearchDrawPool(""); }}
                 className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                   drawSubTab === "table_seat"
                     ? "bg-sky-500 text-slate-950 shadow-md shadow-sky-500/20"
@@ -3619,8 +3731,29 @@ export default function EventCheckInHub({
               {/* Slot Machine Display Box */}
               <div className="w-full max-w-lg bg-slate-950/90 rounded-3xl p-6 sm:p-8 border-2 border-amber-500/40 shadow-2xl my-4 relative overflow-hidden">
                 <div className="text-xs text-slate-400 mb-2 font-mono">
-                  {isSpinning ? "🎰 กำลังสุ่มรายชื่อผู้โชคดี..." : currentWinner ? "🎉 ผู้โชคดีได้รับรางวัลได้แก่!" : "พร้อมสำหรับการสุ่ม"}
+                  {isSpinning
+                    ? DRAW_AUDIO_CONFIG[drawSubTab]
+                      ? `🎰 กำลังสุ่ม... เปิดผลในอีก ${Math.max(0, Math.ceil(DRAW_AUDIO_CONFIG[drawSubTab].revealAtSec - drawElapsedSec))} วินาที`
+                      : "🎰 กำลังสุ่มรายชื่อผู้โชคดี..."
+                    : currentWinner
+                    ? "🎉 ผู้โชคดีได้รับรางวัลได้แก่!"
+                    : "พร้อมสำหรับการสุ่ม"}
                 </div>
+
+                {DRAW_AUDIO_CONFIG[drawSubTab] && isSpinning && (
+                  <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mb-3">
+                    <div
+                      className={`h-full transition-all duration-100 ${
+                        drawSubTab === "grand"
+                          ? "bg-gradient-to-r from-rose-500 via-amber-400 to-rose-400"
+                          : "bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500"
+                      }`}
+                      style={{
+                        width: `${Math.min(100, (drawElapsedSec / DRAW_AUDIO_CONFIG[drawSubTab].revealAtSec) * 100)}%`
+                      }}
+                    />
+                  </div>
+                )}
 
                 {/* Candidate Display */}
                 <div className="min-h-[120px] flex flex-col items-center justify-center">
@@ -3711,17 +3844,40 @@ export default function EventCheckInHub({
               </div>
 
               {/* Draw Controls */}
-              <div className="space-y-3 pt-2">
+              <div className="space-y-3 pt-2 flex flex-col items-center">
                 {!currentWinner ? (
-                  <button
-                    type="button"
-                    disabled={isSpinning || getCandidatePool().length === 0}
-                    onClick={handleStartDraw}
-                    className="px-8 py-4 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-slate-950 font-black text-base shadow-xl shadow-amber-500/30 hover:scale-105 active:scale-95 transition-all disabled:opacity-50 disabled:pointer-events-none flex items-center space-x-2"
-                  >
-                    <Dices className={`w-5 h-5 ${isSpinning ? "animate-spin" : ""}`} />
-                    <span>{isSpinning ? "กำลังหมุนสุ่ม..." : "🎲 เริ่มสุ่มรางวัล (Random)"}</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={isSpinning || getCandidatePool().length === 0}
+                      onClick={handleStartDraw}
+                      className="px-8 py-4 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-slate-950 font-black text-base shadow-xl shadow-amber-500/30 hover:scale-105 active:scale-95 transition-all disabled:opacity-50 disabled:pointer-events-none flex items-center space-x-2"
+                    >
+                      <Dices className={`w-5 h-5 ${isSpinning ? "animate-spin" : ""}`} />
+                      <span>
+                        {isSpinning
+                          ? DRAW_AUDIO_CONFIG[drawSubTab]
+                            ? `กำลังเล่นเสียง & สุ่ม... (${Math.max(0, Math.ceil(DRAW_AUDIO_CONFIG[drawSubTab].revealAtSec - drawElapsedSec))} วิ)`
+                            : "กำลังหมุนสุ่ม..."
+                          : "🎲 เริ่มสุ่มรางวัล (Random)"}
+                      </span>
+                    </button>
+                    {DRAW_AUDIO_CONFIG[drawSubTab] && (
+                      <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                        <Volume2 className="w-3.5 h-3.5 text-amber-400" />
+                        <span>
+                          {soundEnabled
+                            ? `เสียงประกอบ: ${DRAW_AUDIO_CONFIG[drawSubTab].label}`
+                            : "ปิดเสียงอยู่ (ระบบจะยังเปิดผลตามเวลาที่กำหนด)"}
+                        </span>
+                        {drawAudioError && (
+                          <span className="text-rose-400 font-semibold">
+                            • โหลดเสียง YouTube ไม่สำเร็จ
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </>
                 ) : (
                   <div className="flex flex-col sm:flex-row items-center gap-3">
                     {drawSubTab === "grand" && (
