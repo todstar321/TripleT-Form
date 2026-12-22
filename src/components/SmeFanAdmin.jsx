@@ -160,6 +160,7 @@ export default function SmeFanAdmin({
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [newAdminPhone, setNewAdminPhone] = useState("");
   const [newAdminRole, setNewAdminRole] = useState("admin"); // 'owner' | 'manager' | 'admin'
+  const [adminMemberSearch, setAdminMemberSearch] = useState("");
 
   // Table filters
   const [filterClub, setFilterClub] = useState("all");
@@ -343,6 +344,7 @@ export default function SmeFanAdmin({
     setNewAdminName("");
     setNewAdminEmail("");
     setNewAdminPhone("");
+    setAdminMemberSearch("");
     alert("เพิ่มผู้ใช้งานระบบเรียบร้อยแล้ว!");
   };
 
@@ -3494,6 +3496,132 @@ CREATE POLICY "Public Delete All" ON public.registrations FOR DELETE USING (true
                     </p>
                   </div>
                 </div>
+              </div>
+
+              {/* Quick Pick from Registered Attendees */}
+              <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200/80 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">
+                      ดึงข้อมูลจากสมาชิกที่ลงทะเบียนเข้างาน ({registrations.length} ท่าน)
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      ค้นหาและคลิกเลือกชื่อ เพื่อเติมชื่อ, อีเมล และเบอร์โทรให้อัตโนมัติ (ไม่ต้องพิมพ์ใหม่)
+                    </div>
+                  </div>
+                </div>
+
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    value={adminMemberSearch}
+                    onChange={(e) => setAdminMemberSearch(e.target.value)}
+                    placeholder="ค้นหาชื่อ, ชื่อเล่น, เลขบัตร (เช่น SME-005), เบอร์โทร หรือสังกัด..."
+                    className="w-full pl-9 pr-8 py-2 rounded-xl text-xs bg-white border border-amber-300 text-slate-900 focus:outline-none focus:border-amber-500"
+                  />
+                  {adminMemberSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setAdminMemberSearch("")}
+                      className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                {(() => {
+                  const q = adminMemberSearch.trim().toLowerCase();
+                  const existingPhones = new Set(
+                    (eventConfig.adminUsers || []).map(u => (u.phone || "").replace(/\D/g, "")).filter(Boolean)
+                  );
+                  const existingEmails = new Set(
+                    (eventConfig.adminUsers || []).map(u => (u.email || "").trim().toLowerCase()).filter(Boolean)
+                  );
+                  const matches = registrations.filter(r => {
+                    if (!q) return true;
+                    return (
+                      r.name?.toLowerCase().includes(q) ||
+                      r.nickname?.toLowerCase().includes(q) ||
+                      r.ticketNo?.toLowerCase().includes(q) ||
+                      r.phone?.replace(/\D/g, "").includes(q.replace(/\D/g, "") || "__none__") ||
+                      r.email?.toLowerCase().includes(q) ||
+                      r.club?.toLowerCase().includes(q)
+                    );
+                  }).slice(0, q ? 12 : 6);
+
+                  if (registrations.length === 0) {
+                    return (
+                      <div className="text-[11px] text-slate-500 text-center py-2">
+                        ยังไม่มีรายชื่อผู้ลงทะเบียนในระบบ
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
+                      {matches.map((r) => {
+                        const rPhoneDigits = (r.phone || "").replace(/\D/g, "");
+                        const rEmail = (r.email || "").trim().toLowerCase();
+                        const alreadyAdmin =
+                          (rPhoneDigits && existingPhones.has(rPhoneDigits)) ||
+                          (rEmail && existingEmails.has(rEmail));
+
+                        return (
+                          <button
+                            key={r.ticketNo || r.id || r.name}
+                            type="button"
+                            disabled={alreadyAdmin}
+                            onClick={() => {
+                              const fallbackEmail = `${(r.ticketNo || "admin").toLowerCase().replace(/[^a-z0-9]/g, "")}@smefan.com`;
+                              setNewAdminName(`${r.name || ""}${r.nickname ? ` (${r.nickname})` : ""}`.trim());
+                              setNewAdminEmail(r.email?.trim() || fallbackEmail);
+                              setNewAdminPhone(r.phone?.trim() || "");
+                              setNewAdminRole("admin");
+                              setAdminMemberSearch("");
+                            }}
+                            className={`text-left p-2.5 rounded-xl border transition-all flex items-center gap-2.5 ${
+                              alreadyAdmin
+                                ? "bg-emerald-50/70 border-emerald-200 opacity-75 cursor-not-allowed"
+                                : "bg-white border-slate-200 hover:border-amber-400 hover:bg-amber-50/50 cursor-pointer"
+                            }`}
+                          >
+                            <div className="w-8 h-8 rounded-full overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0 text-[11px] font-bold text-slate-600">
+                              {r.photoUrl ? (
+                                <img src={r.photoUrl} alt={r.name} className="w-full h-full object-cover" />
+                              ) : (
+                                (r.name || "?").charAt(0)
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-bold text-slate-900 truncate">
+                                {r.name} {r.nickname && <span className="text-amber-600">({r.nickname})</span>}
+                              </div>
+                              <div className="text-[10px] text-slate-500 truncate font-mono">
+                                {r.ticketNo} • {r.phone || "ไม่มีเบอร์"}
+                              </div>
+                            </div>
+                            {alreadyAdmin ? (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 shrink-0">
+                                แอดมินแล้ว
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold text-amber-600 shrink-0">
+                                เลือก
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                      {matches.length === 0 && (
+                        <div className="col-span-full text-[11px] text-slate-500 text-center py-2">
+                          ไม่พบรายชื่อที่ตรงกับ "{adminMemberSearch}"
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Add User Form */}
