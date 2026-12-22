@@ -90,6 +90,8 @@ export default function ContestJudgeModal({
 
   // Main Category Tab: 'individual' | 'team'
   const [judgeTab, setJudgeTab] = useState('individual');
+  // Mobile Award Tab: 'beauty' | 'creativity' (on desktop both columns show side-by-side)
+  const [mobileAwardTab, setMobileAwardTab] = useState('beauty');
 
   // Search filter for candidates in the 2 columns
   const [searchQuery, setSearchQuery] = useState("");
@@ -516,9 +518,9 @@ export default function ContestJudgeModal({
     const isBeauty = awardKey === 'beauty';
 
     return (
-      <div className={`flex flex-col bg-slate-950/70 rounded-3xl border ${theme.border} shadow-xl overflow-hidden`}>
+      <div className={`flex flex-col flex-1 min-h-0 bg-slate-950/70 rounded-2xl sm:rounded-3xl border ${theme.border} shadow-xl overflow-hidden ${mobileAwardTab === awardKey ? 'flex' : 'hidden lg:flex'}`}>
         {/* Column Header */}
-        <div className={`p-4 ${theme.headerBg} border-b ${theme.border} space-y-2 shrink-0`}>
+        <div className={`p-3 sm:p-4 ${theme.headerBg} border-b ${theme.border} space-y-1.5 shrink-0`}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center space-x-2 min-w-0">
               <span className={`p-1.5 rounded-xl ${theme.badgeBg} ${theme.badgeText} shrink-0`}>
@@ -537,7 +539,7 @@ export default function ContestJudgeModal({
                 return (
                   <span
                     key={p}
-                    className={`w-5 h-5 sm:w-6 sm:h-6 rounded-lg font-bold font-mono text-[10px] sm:text-xs flex items-center justify-center transition-all ${
+                    className={`w-6 h-6 rounded-lg font-bold font-mono text-[11px] sm:text-xs flex items-center justify-center transition-all ${
                       isUsed 
                         ? 'bg-slate-800 text-slate-600 line-through' 
                         : `${theme.pointActiveBg} text-slate-950 shadow-sm font-black`
@@ -550,7 +552,7 @@ export default function ContestJudgeModal({
               })}
             </div>
           </div>
-          <p className="text-[11px] text-slate-300">
+          <p className="text-[11px] text-slate-300 leading-snug">
             {isBeauty 
               ? 'เกณฑ์: ความวิจิตรงดงาม การตัดเย็บ ความสง่างาม และความลงตัวของชุด'
               : 'เกณฑ์: ไอเดียแปลกใหม่ การผสมผสานความคิดสร้างสรรค์ และความโดดเด่นไม่ซ้ำใคร'}
@@ -558,7 +560,7 @@ export default function ContestJudgeModal({
         </div>
 
         {/* Column Candidates List */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2.5 max-h-[55vh] min-h-[300px]">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5 sm:p-4 space-y-2.5">
           
           {/* Individual candidates */}
           {judgeTab === 'individual' && (
@@ -1270,27 +1272,28 @@ export default function ContestJudgeModal({
   // -----------------------------------------------------------------------------------------
   return (
     <div 
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-slate-950/90 backdrop-blur-md overflow-y-auto animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 md:p-6 bg-slate-950/95 backdrop-blur-md animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           handleFinalizeVotes(true);
         }
       }}
     >
-      <div className="relative w-full max-w-6xl bg-slate-900 border border-amber-500/30 rounded-3xl p-4 sm:p-6 text-slate-100 shadow-2xl space-y-4 my-auto max-h-[94vh] flex flex-col">
+      <div className="relative w-full max-w-6xl bg-slate-900 sm:border sm:border-amber-500/30 rounded-none sm:rounded-3xl p-3 sm:p-5 text-slate-100 shadow-2xl gap-2.5 sm:gap-3 h-[100dvh] sm:h-[92vh] flex flex-col overflow-hidden">
         
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-white/10 shrink-0">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 flex items-center justify-center shadow-lg shadow-amber-500/25 shrink-0">
-              <Award className="w-6 h-6 stroke-[2.5]" />
+        <div className="flex items-center justify-between pb-2 sm:pb-3 border-b border-white/10 shrink-0">
+          <div className="flex items-center space-x-2.5 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 flex items-center justify-center shadow-lg shadow-amber-500/25 shrink-0">
+              <Award className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]" />
             </div>
-            <div>
-              <h3 className="font-extrabold text-white text-base sm:text-lg">
-                ระบบให้คะแนนการประกวดแต่งกาย (กรรมการตัดสิน)
+            <div className="min-w-0">
+              <h3 className="font-extrabold text-white text-sm sm:text-lg truncate">
+                ลงคะแนนการประกวดแต่งกาย
               </h3>
-              <p className="text-xs text-slate-400">
-                รางวัลความสวยงาม และ รางวัลความคิดสร้างสรรค์ (ในหน้าเดียวกัน 2 คอลัมน์)
+              <p className="text-[10px] sm:text-xs text-slate-400 truncate">
+                <span className="lg:hidden">สลับแท็บเลือกประเภท & รางวัล แล้วเลื่อนให้คะแนนได้เลย</span>
+                <span className="hidden lg:inline">รางวัลความสวยงาม และ รางวัลความคิดสร้างสรรค์ (ในหน้าเดียวกัน 2 คอลัมน์)</span>
               </p>
             </div>
           </div>
@@ -1331,7 +1334,7 @@ export default function ContestJudgeModal({
         )}
 
         {/* Verified Judge Profile Bar & Search Candidate */}
-        <div className="bg-slate-950 p-3 rounded-2xl border border-white/10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shrink-0">
+        <div className="bg-slate-950 p-2.5 sm:p-3 rounded-xl sm:rounded-2xl border border-white/10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 sm:gap-3 shrink-0">
           
           {/* Verified Judge Card */}
           <div className="flex items-center space-x-3 min-w-0">
@@ -1406,36 +1409,81 @@ export default function ContestJudgeModal({
         </div>
 
         {/* Individual vs Team Category Switcher */}
-        <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1.5 rounded-2xl border border-white/5 shrink-0">
+        <div className="grid grid-cols-2 gap-1.5 sm:gap-2 bg-slate-950 p-1 sm:p-1.5 rounded-xl sm:rounded-2xl border border-white/5 shrink-0">
           <button
             type="button"
             onClick={() => setJudgeTab('individual')}
-            className={`py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center space-x-2 ${
+            className={`py-2 px-2 rounded-lg sm:rounded-xl text-[11px] sm:text-sm font-bold transition-all flex items-center justify-center space-x-1.5 ${
               judgeTab === 'individual'
                 ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/25 font-black'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
-            <User className="w-4 h-4" />
-            <span>1. ประเภทบุคคล (เดี่ยว) ({eligibleIndividuals.length} ท่าน)</span>
+            <User className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="truncate">1. บุคคล ({eligibleIndividuals.length})</span>
           </button>
 
           <button
             type="button"
             onClick={() => setJudgeTab('team')}
-            className={`py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center space-x-2 ${
+            className={`py-2 px-2 rounded-lg sm:rounded-xl text-[11px] sm:text-sm font-bold transition-all flex items-center justify-center space-x-1.5 ${
               judgeTab === 'team'
                 ? 'bg-indigo-500 text-white shadow-md shadow-indigo-500/25 font-black'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
-            <Users className="w-4 h-4" />
-            <span>2. ประเภทกลุ่ม (ทีม) ({effectiveTeams.length} ทีม)</span>
+            <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="truncate">2. กลุ่ม ({effectiveTeams.length})</span>
           </button>
         </div>
 
-        {/* 2-COLUMN SIDE-BY-SIDE LAYOUT: BEAUTY vs CREATIVITY */}
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Mobile/Tablet Award Sub-Tab Switcher (Beauty vs Creativity) */}
+        {(() => {
+          const beautyUsed = Object.values(scores[judgeTab]?.beauty || {}).filter(v => Number(v) > 0).length;
+          const creativityUsed = Object.values(scores[judgeTab]?.creativity || {}).filter(v => Number(v) > 0).length;
+          return (
+            <div className="lg:hidden grid grid-cols-2 gap-1.5 bg-slate-950/90 p-1 rounded-xl border border-white/10 shrink-0">
+              <button
+                type="button"
+                onClick={() => setMobileAwardTab('beauty')}
+                className={`py-2 px-2 rounded-lg text-[11px] font-extrabold transition-all flex items-center justify-center space-x-1.5 ${
+                  mobileAwardTab === 'beauty'
+                    ? 'bg-gradient-to-r from-rose-500 to-pink-500 text-white shadow-md shadow-rose-500/25'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">ความสวยงาม</span>
+                <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-mono ${
+                  mobileAwardTab === 'beauty' ? 'bg-white/25 text-white' : 'bg-slate-800 text-slate-300'
+                }`}>
+                  {beautyUsed}/5
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMobileAwardTab('creativity')}
+                className={`py-2 px-2 rounded-lg text-[11px] font-extrabold transition-all flex items-center justify-center space-x-1.5 ${
+                  mobileAwardTab === 'creativity'
+                    ? 'bg-gradient-to-r from-amber-400 to-yellow-400 text-slate-950 shadow-md shadow-amber-500/25'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Award className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">ความคิดสร้างสรรค์</span>
+                <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-mono ${
+                  mobileAwardTab === 'creativity' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-slate-300'
+                }`}>
+                  {creativityUsed}/5
+                </span>
+              </button>
+            </div>
+          );
+        })()}
+
+        {/* 2-COLUMN SIDE-BY-SIDE ON DESKTOP / SINGLE SCROLLABLE TAB ON MOBILE */}
+        <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-2 lg:gap-4 overflow-hidden">
           
           {/* Column 1: รางวัลความสวยงาม */}
           {renderAwardColumn(
@@ -1470,13 +1518,13 @@ export default function ContestJudgeModal({
         </div>
 
         {/* Bottom Submit & Auto-Send Controls */}
-        <div className="pt-2 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
-          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400 text-center sm:text-left">
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 font-semibold text-[11px] border border-emerald-500/30 shadow-sm">
-              ⚡ ระบบส่งคะแนนอัตโนมัติทันทีเมื่อกดปิดหรือส่งผล
+        <div className="pt-2 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-3 shrink-0 pb-[env(safe-area-inset-bottom)]">
+          <div className="flex items-center justify-between sm:justify-start w-full sm:w-auto gap-2 text-[10px] sm:text-[11px] text-slate-400">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-semibold border border-emerald-500/30">
+              ⚡ ส่งอัตโนมัติเมื่อกดปิดหรือส่งผล
             </span>
-            <span className="text-slate-300 font-medium">
-              (ลงคะแนนแล้ว {countAssignedScores(scores)} รายการ)
+            <span className="text-slate-200 font-bold">
+              ลงแล้ว {countAssignedScores(scores)} รายการ
             </span>
           </div>
 
@@ -1484,20 +1532,20 @@ export default function ContestJudgeModal({
             <button
               type="button"
               onClick={() => handleFinalizeVotes(true)}
-              className="flex-1 sm:flex-none px-4 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-bold text-xs sm:text-sm border border-white/10 flex items-center justify-center space-x-1.5 transition-all"
+              className="px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-bold text-xs sm:text-sm border border-white/10 flex items-center justify-center space-x-1.5 transition-all shrink-0"
             >
               <X className="w-4 h-4" />
-              <span>ปิดหน้าต่าง {!isReadOnlyMode && hasAnyScore(scores) ? '(ส่งคะแนนทันที)' : ''}</span>
+              <span>ปิด</span>
             </button>
 
             {!isReadOnlyMode && (
               <button
                 type="button"
                 onClick={() => handleFinalizeVotes(false)}
-                className="flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs sm:text-sm shadow-xl shadow-emerald-500/25 flex items-center justify-center space-x-2 transition-all hover:scale-105 active:scale-95 shrink-0"
+                className="flex-1 sm:flex-none px-5 sm:px-6 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs sm:text-sm shadow-xl shadow-emerald-500/25 flex items-center justify-center space-x-2 transition-all active:scale-95"
               >
                 <Send className="w-4 h-4" />
-                <span>ส่งผลคะแนนของกรรมการ</span>
+                <span>ส่งผลคะแนน</span>
               </button>
             )}
           </div>
