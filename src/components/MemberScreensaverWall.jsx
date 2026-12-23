@@ -98,10 +98,29 @@ const DEMO_MEMBERS_SEED = [
   photoUrl: makeDemoAvatarDataUrl(m.init, m.c1, m.c2)
 }));
 
+// Harmonious pastel gradient palettes for name badges (with crisp dark text for high contrast)
+const PASTEL_BADGE_THEMES = [
+  { bg: "linear-gradient(135deg, #fce7f3 0%, #e0e7ff 100%)", border: "rgba(244, 114, 182, 0.75)", text: "#1e1b4b", sub: "#be185d" },
+  { bg: "linear-gradient(135deg, #cffafe 0%, #dbeafe 100%)", border: "rgba(56, 189, 248, 0.75)", text: "#0c4a6e", sub: "#0369a1" },
+  { bg: "linear-gradient(135deg, #fef3c7 0%, #fee2e2 100%)", border: "rgba(251, 146, 60, 0.75)", text: "#431407", sub: "#c2410c" },
+  { bg: "linear-gradient(135deg, #d1fae5 0%, #ccfbf1 100%)", border: "rgba(52, 211, 153, 0.75)", text: "#064e3b", sub: "#047857" },
+  { bg: "linear-gradient(135deg, #ede9fe 0%, #fae8ff 100%)", border: "rgba(192, 132, 252, 0.75)", text: "#2e1065", sub: "#7e22ce" },
+  { bg: "linear-gradient(135deg, #ffe4e6 0%, #ffedd5 100%)", border: "rgba(251, 113, 133, 0.75)", text: "#4c0519", sub: "#be123c" },
+  { bg: "linear-gradient(135deg, #dbeafe 0%, #ede9fe 100%)", border: "rgba(129, 140, 248, 0.75)", text: "#1e1b4b", sub: "#4338ca" },
+  { bg: "linear-gradient(135deg, #ccfbf1 0%, #cffafe 100%)", border: "rgba(45, 212, 191, 0.75)", text: "#134e4a", sub: "#0f766e" }
+];
+
+function getPastelBadgeTheme(member, fallbackSeed = 0) {
+  const key = member?.ticketNo || member?.name || String(fallbackSeed);
+  const seed = hashString(key);
+  return PASTEL_BADGE_THEMES[seed % PASTEL_BADGE_THEMES.length];
+}
+
 const DEFAULT_CONFIG = {
   bgImageUrl: "",
   bgOpacity: 75, // default 75% intensity as requested
   photoSize: "auto", // "auto" | "sm" | "md" | "lg"
+  overallScalePct: 100, // 60% - 160% live scale control for venue projector
   photoShape: "mixed", // "square" | "circle" | "mixed"
   speed: "medium", // "slow" | "medium" | "fast"
   showCaptions: true,
@@ -111,6 +130,7 @@ const DEFAULT_CONFIG = {
   playChime: true,
   arrivalSoundUrl: DEFAULT_ARRIVAL_YOUTUBE_URL,
   arrivalSpotlightSec: 2, // 0 = off, 1 | 2 | 3 | 5 seconds big center spotlight
+  arrivalSpotlightSizePx: 360, // 220px - 560px adjustable big center welcome size
   onlyCheckedIn: true
 };
 
@@ -433,16 +453,17 @@ export default function MemberScreensaverWall({
       const tiltEnd = tiltStart * 0.65;
       const borderDelay = -((seed % 60) / 10);
 
-      // Dynamic automatic size tier + organic breathing scale keyframes
+      // Dynamic automatic size tier + organic breathing scale keyframes (multiplied by overallScalePct)
       const isAutoSize = config.photoSize === "auto";
       const tier = isAutoSize ? sizeTiers[seed % sizeTiers.length] : (SIZE_CLASSES[config.photoSize] ? config.photoSize : "md");
       const sizePreset = SIZE_CLASSES[tier];
+      const globalMult = Math.max(0.55, Math.min(1.65, Number(config.overallScalePct ?? 100) / 100));
 
-      const scaleStart = isAutoSize ? (0.68 + ((seed % 30) / 100)) : 0.92;
-      const scaleMidA = isAutoSize ? (seed % 2 === 0 ? 1.18 : 0.78) : 1.02;
-      const scaleMidB = isAutoSize ? (seed % 2 === 0 ? 0.80 : 1.15) : 0.98;
-      const scalePeak = isAutoSize ? (seed % 3 === 0 ? 1.24 : 0.92) : 1.03;
-      const scaleEnd = isAutoSize ? (0.72 + (((seed >> 3) % 28) / 100)) : 0.94;
+      const scaleStart = (isAutoSize ? (0.68 + ((seed % 30) / 100)) : 0.92) * globalMult;
+      const scaleMidA = (isAutoSize ? (seed % 2 === 0 ? 1.18 : 0.78) : 1.02) * globalMult;
+      const scaleMidB = (isAutoSize ? (seed % 2 === 0 ? 0.80 : 1.15) : 0.98) * globalMult;
+      const scalePeak = (isAutoSize ? (seed % 3 === 0 ? 1.24 : 0.92) : 1.03) * globalMult;
+      const scaleEnd = (isAutoSize ? (0.72 + (((seed >> 3) % 28) / 100)) : 0.94) * globalMult;
 
       // Larger photos slightly higher z-index for natural depth layering
       const zIndex = 10 + (tier === "lg" ? 8 : tier === "md" ? 4 : 0) + (idx % 6);
@@ -454,6 +475,8 @@ export default function MemberScreensaverWall({
           : config.photoShape === "square"
             ? false
             : (seed % 2 === 0);
+
+      const badgeTheme = getPastelBadgeTheme(member, seed);
 
       return {
         member,
@@ -472,10 +495,11 @@ export default function MemberScreensaverWall({
         scaleEnd,
         sizePreset,
         isCircle,
+        badgeTheme,
         zIndex
       };
     });
-  }, [displayedMembers, config.speed, config.photoSize, config.photoShape]);
+  }, [displayedMembers, config.speed, config.photoSize, config.photoShape, config.overallScalePct]);
 
   // YouTube IFrame Player API setup for custom arrival sound (default: https://youtu.be/3ZztMvjubZc)
   const arrivalVideoId = useMemo(
@@ -829,7 +853,7 @@ export default function MemberScreensaverWall({
       {/* 2. FLOATING MEMBER PHOTOS LAYER (ALWAYS 100% OPACITY)      */}
       {/* ========================================================== */}
       <div className="absolute inset-0 overflow-hidden z-10">
-        {floatItems.map(({ member, leftPct, duration, delay, swayX, tiltStart, tiltMid, tiltEnd, borderDelay, scaleStart, scaleMidA, scaleMidB, scalePeak, scaleEnd, sizePreset, isCircle, zIndex }) => (
+        {floatItems.map(({ member, leftPct, duration, delay, swayX, tiltStart, tiltMid, tiltEnd, borderDelay, scaleStart, scaleMidA, scaleMidB, scalePeak, scaleEnd, sizePreset, isCircle, badgeTheme, zIndex }) => (
           <div
             key={member.ticketNo || member.name}
             className="photo-wall-floater group cursor-pointer"
@@ -848,7 +872,7 @@ export default function MemberScreensaverWall({
               "--scale-peak": `${scalePeak}`,
               "--scale-end": `${scaleEnd}`
             }}
-            onClick={() => setSpotlightMember({ ...member, isCircle })}
+            onClick={() => setSpotlightMember({ ...member, isCircle, badgeTheme })}
             title={`คลิกเพื่อดูรูป ${member.name || ""} ${member.nickname ? `(${member.nickname})` : ""}`}
           >
             {isCircle ? (
@@ -868,8 +892,18 @@ export default function MemberScreensaverWall({
                   </div>
                 </div>
                 {config.showCaptions && (
-                  <div className="mt-1.5 px-2.5 py-0.5 rounded-full bg-slate-950/90 border border-white/15 shadow-lg text-center max-w-[160px]">
-                    <div className={`font-bold text-white truncate leading-tight ${sizePreset.text}`}>
+                  <div
+                    className="mt-1.5 px-3 py-0.5 rounded-full shadow-lg text-center max-w-[168px] border"
+                    style={{
+                      background: badgeTheme.bg,
+                      borderColor: badgeTheme.border,
+                      boxShadow: "0 4px 14px rgba(0, 0, 0, 0.25)"
+                    }}
+                  >
+                    <div
+                      className={`font-extrabold truncate leading-tight ${sizePreset.text}`}
+                      style={{ color: badgeTheme.text }}
+                    >
                       {member.nickname ? member.nickname : member.name}
                     </div>
                   </div>
@@ -890,11 +924,23 @@ export default function MemberScreensaverWall({
                     draggable={false}
                   />
                   {config.showCaptions && (
-                    <div className="px-2 py-1.5 bg-slate-950/90 text-center border-t border-white/10">
-                      <div className={`font-bold text-white truncate leading-tight ${sizePreset.text}`}>
+                    <div
+                      className="px-2 py-1.5 text-center border-t"
+                      style={{
+                        background: badgeTheme.bg,
+                        borderColor: badgeTheme.border
+                      }}
+                    >
+                      <div
+                        className={`font-extrabold truncate leading-tight ${sizePreset.text}`}
+                        style={{ color: badgeTheme.text }}
+                      >
                         {member.nickname ? member.nickname : member.name}
                       </div>
-                      <div className={`font-mono text-amber-300/90 truncate leading-tight ${sizePreset.sub}`}>
+                      <div
+                        className={`font-mono font-bold truncate leading-tight ${sizePreset.sub}`}
+                        style={{ color: badgeTheme.sub }}
+                      >
                         {member.ticketNo || ""}
                       </div>
                     </div>
@@ -1153,6 +1199,23 @@ export default function MemberScreensaverWall({
                 </div>
               </div>
 
+              {/* Overall Floating Size Scale Slider */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-slate-300">ปรับขนาดภาพรวม</span>
+                  <span className="font-mono font-black text-cyan-300">{config.overallScalePct ?? 100}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={60}
+                  max={160}
+                  step={5}
+                  value={config.overallScalePct ?? 100}
+                  onChange={(e) => updateConfig({ overallScalePct: Number(e.target.value) })}
+                  className="w-full accent-cyan-400 cursor-pointer"
+                />
+              </div>
+
               <div className="space-y-1">
                 <span className="text-[11px] font-bold text-slate-300">ความเร็วลอย</span>
                 <div className="flex rounded-xl bg-white/5 p-0.5 border border-white/10">
@@ -1202,6 +1265,23 @@ export default function MemberScreensaverWall({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Arrival Center Spotlight Size Slider */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-slate-300">ขนาดรูปคนใหม่กลางจอ</span>
+                  <span className="font-mono font-black text-amber-300">{config.arrivalSpotlightSizePx ?? 360} px</span>
+                </div>
+                <input
+                  type="range"
+                  min={220}
+                  max={560}
+                  step={20}
+                  value={config.arrivalSpotlightSizePx ?? 360}
+                  onChange={(e) => updateConfig({ arrivalSpotlightSizePx: Number(e.target.value) })}
+                  className="w-full accent-amber-400 cursor-pointer"
+                />
               </div>
 
               {/* Arrival Sound YouTube URL */}
@@ -1386,148 +1466,188 @@ export default function MemberScreensaverWall({
       {/* ========================================================== */}
       {/* 5.5 BIG CENTER WELCOME POP-IN FOR NEW ARRIVALS             */}
       {/* ========================================================== */}
-      {activeArrival && (
-        <div
-          className="absolute inset-0 z-40 flex items-center justify-center pointer-events-none p-4"
-          style={{
-            "--exit-x": activeArrival.exitX,
-            "--exit-y": activeArrival.exitY,
-            "--exit-rot": activeArrival.exitRot
-          }}
-        >
+      {activeArrival && (() => {
+        const arrivalBadge = getPastelBadgeTheme(activeArrival.member);
+        const arrivalSize = Math.max(220, Math.min(560, Number(config.arrivalSpotlightSizePx ?? 360)));
+        return (
           <div
-            className={
-              activeArrival.phase === "out"
-                ? "photo-wall-arrival-exit"
-                : "photo-wall-arrival-enter"
-            }
+            className="absolute inset-0 z-40 flex items-center justify-center pointer-events-none p-4"
+            style={{
+              "--exit-x": activeArrival.exitX,
+              "--exit-y": activeArrival.exitY,
+              "--exit-rot": activeArrival.exitRot
+            }}
           >
-            <div className="flex flex-col items-center">
-              <div className="mb-3 px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-400 via-pink-500 to-cyan-400 text-slate-950 text-xs sm:text-sm font-black shadow-2xl tracking-wide flex items-center space-x-1.5">
-                <Sparkles className="w-4 h-4" />
-                <span>ยินดีต้อนรับเข้างาน!</span>
-              </div>
-
-              {activeArrival.isCircle ? (
-                <div className="photo-wall-rgb-frame p-[6px] sm:p-[7px] rounded-full w-64 h-64 sm:w-80 sm:h-80 shadow-2xl">
-                  <img
-                    src={activeArrival.member.photoUrl}
-                    alt={activeArrival.member.name || "สมาชิกใหม่"}
-                    className="w-full h-full rounded-full object-cover opacity-100 bg-slate-950"
-                  />
+            <div
+              className={
+                activeArrival.phase === "out"
+                  ? "photo-wall-arrival-exit"
+                  : "photo-wall-arrival-enter"
+              }
+            >
+              <div className="flex flex-col items-center">
+                <div className="mb-3 px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-400 via-pink-500 to-cyan-400 text-slate-950 text-xs sm:text-sm font-black shadow-2xl tracking-wide flex items-center space-x-1.5">
+                  <Sparkles className="w-4 h-4" />
+                  <span>ยินดีต้อนรับเข้างาน!</span>
                 </div>
-              ) : (
-                <div className="photo-wall-rgb-frame p-[6px] sm:p-[7px] rounded-3xl w-64 sm:w-80 shadow-2xl">
-                  <div className="rounded-[20px] overflow-hidden bg-slate-950">
+
+                {activeArrival.isCircle ? (
+                  <div
+                    className="photo-wall-rgb-frame p-[7px] rounded-full shadow-2xl"
+                    style={{ width: `${arrivalSize}px`, height: `${arrivalSize}px`, maxWidth: "78vw", maxHeight: "78vw" }}
+                  >
                     <img
                       src={activeArrival.member.photoUrl}
                       alt={activeArrival.member.name || "สมาชิกใหม่"}
-                      className="w-64 h-64 sm:w-80 sm:h-80 object-cover opacity-100 block"
+                      className="w-full h-full rounded-full object-cover opacity-100 bg-slate-950"
                     />
                   </div>
-                </div>
-              )}
-
-              <div className="mt-3 px-5 py-2.5 rounded-2xl bg-slate-950/90 backdrop-blur-xl border border-white/20 shadow-2xl text-center">
-                <div className="text-lg sm:text-2xl font-black text-white leading-tight">
-                  {activeArrival.member.nickname
-                    ? `${activeArrival.member.nickname} (${activeArrival.member.name})`
-                    : activeArrival.member.name}
-                </div>
-                <div className="mt-1 flex items-center justify-center space-x-2 text-xs">
-                  <span className="font-mono font-bold text-amber-300 bg-amber-500/15 px-2.5 py-0.5 rounded-md border border-amber-500/30">
-                    {activeArrival.member.ticketNo}
-                  </span>
-                  {activeArrival.member.club && (
-                    <span className="text-slate-200 font-semibold">{activeArrival.member.club}</span>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================== */}
-      {/* 6. SPOTLIGHT MODAL WHEN CLICKING A FLOATING PHOTO          */}
-      {/* ========================================================== */}
-      {spotlightMember && (
-        <div
-          className="absolute inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4"
-          onClick={() => setSpotlightMember(null)}
-        >
-          {spotlightMember.isCircle ? (
-            <div className="flex flex-col items-center space-y-3" onClick={(e) => e.stopPropagation()}>
-              <div className="relative photo-wall-rgb-frame p-[6px] rounded-full w-72 h-72 sm:w-80 sm:h-80 shadow-2xl">
-                <img
-                  src={spotlightMember.photoUrl}
-                  alt={spotlightMember.name || "สมาชิก"}
-                  className="w-full h-full rounded-full object-cover opacity-100 bg-slate-950"
-                />
-                <button
-                  type="button"
-                  onClick={() => setSpotlightMember(null)}
-                  className="absolute top-2 right-2 p-2 rounded-full bg-slate-950/80 hover:bg-slate-900 text-white border border-white/25 cursor-pointer"
-                  title="ปิด"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="bg-slate-950/85 backdrop-blur-md border border-white/15 rounded-2xl px-5 py-3 text-center space-y-1 shadow-xl">
-                <div className="text-lg font-black text-white">
-                  {spotlightMember.name}
-                  {spotlightMember.nickname ? ` (${spotlightMember.nickname})` : ""}
-                </div>
-                <div className="flex items-center justify-center space-x-2 text-xs">
-                  <span className="font-mono font-bold text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-md border border-amber-500/30">
-                    {spotlightMember.ticketNo}
-                  </span>
-                  {spotlightMember.club && (
-                    <span className="text-slate-300 font-semibold">{spotlightMember.club}</span>
-                  )}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div
-              className="photo-wall-rgb-frame p-[5px] rounded-3xl max-w-sm w-full shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="bg-slate-950 rounded-[19px] overflow-hidden">
-                <div className="relative">
-                  <img
-                    src={spotlightMember.photoUrl}
-                    alt={spotlightMember.name || "สมาชิก"}
-                    className="w-full aspect-square object-cover opacity-100"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setSpotlightMember(null)}
-                    className="absolute top-3 right-3 p-2 rounded-full bg-slate-950/70 hover:bg-slate-900 text-white border border-white/20 cursor-pointer"
-                    title="ปิด"
+                ) : (
+                  <div
+                    className="photo-wall-rgb-frame p-[7px] rounded-3xl shadow-2xl"
+                    style={{ width: `${arrivalSize}px`, maxWidth: "78vw" }}
                   >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-                <div className="p-4 text-center space-y-1">
-                  <div className="text-lg font-black text-white">
-                    {spotlightMember.name}
-                    {spotlightMember.nickname ? ` (${spotlightMember.nickname})` : ""}
+                    <div className="rounded-[20px] overflow-hidden bg-slate-950 aspect-square">
+                      <img
+                        src={activeArrival.member.photoUrl}
+                        alt={activeArrival.member.name || "สมาชิกใหม่"}
+                        className="w-full h-full object-cover opacity-100 block"
+                      />
+                    </div>
                   </div>
-                  <div className="flex items-center justify-center space-x-2 text-xs">
-                    <span className="font-mono font-bold text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-md border border-amber-500/30">
-                      {spotlightMember.ticketNo}
+                )}
+
+                <div
+                  className="mt-3 px-6 py-2.5 rounded-2xl border-2 shadow-2xl text-center"
+                  style={{
+                    background: arrivalBadge.bg,
+                    borderColor: arrivalBadge.border,
+                    boxShadow: "0 12px 32px rgba(0, 0, 0, 0.35)"
+                  }}
+                >
+                  <div
+                    className="text-lg sm:text-2xl font-black leading-tight"
+                    style={{ color: arrivalBadge.text }}
+                  >
+                    {activeArrival.member.nickname
+                      ? `${activeArrival.member.nickname} (${activeArrival.member.name})`
+                      : activeArrival.member.name}
+                  </div>
+                  <div className="mt-1 flex items-center justify-center space-x-2 text-xs">
+                    <span
+                      className="font-mono font-extrabold px-2.5 py-0.5 rounded-md bg-white/70 border"
+                      style={{ color: arrivalBadge.sub, borderColor: arrivalBadge.border }}
+                    >
+                      {activeArrival.member.ticketNo}
                     </span>
-                    {spotlightMember.club && (
-                      <span className="text-slate-300 font-semibold">{spotlightMember.club}</span>
+                    {activeArrival.member.club && (
+                      <span className="font-bold" style={{ color: arrivalBadge.text }}>
+                        {activeArrival.member.club}
+                      </span>
                     )}
                   </div>
                 </div>
               </div>
             </div>
-          )}
-        </div>
-      )}
+          </div>
+        );
+      })()}
+
+      {/* ========================================================== */}
+      {/* 6. SPOTLIGHT MODAL WHEN CLICKING A FLOATING PHOTO          */}
+      {/* ========================================================== */}
+      {spotlightMember && (() => {
+        const sBadge = spotlightMember.badgeTheme || getPastelBadgeTheme(spotlightMember);
+        return (
+          <div
+            className="absolute inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4"
+            onClick={() => setSpotlightMember(null)}
+          >
+            {spotlightMember.isCircle ? (
+              <div className="flex flex-col items-center space-y-3" onClick={(e) => e.stopPropagation()}>
+                <div className="relative photo-wall-rgb-frame p-[6px] rounded-full w-72 h-72 sm:w-80 sm:h-80 shadow-2xl">
+                  <img
+                    src={spotlightMember.photoUrl}
+                    alt={spotlightMember.name || "สมาชิก"}
+                    className="w-full h-full rounded-full object-cover opacity-100 bg-slate-950"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSpotlightMember(null)}
+                    className="absolute top-2 right-2 p-2 rounded-full bg-slate-950/80 hover:bg-slate-900 text-white border border-white/25 cursor-pointer"
+                    title="ปิด"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div
+                  className="border-2 rounded-2xl px-5 py-3 text-center space-y-1 shadow-xl"
+                  style={{ background: sBadge.bg, borderColor: sBadge.border }}
+                >
+                  <div className="text-lg font-black" style={{ color: sBadge.text }}>
+                    {spotlightMember.name}
+                    {spotlightMember.nickname ? ` (${spotlightMember.nickname})` : ""}
+                  </div>
+                  <div className="flex items-center justify-center space-x-2 text-xs">
+                    <span
+                      className="font-mono font-extrabold px-2 py-0.5 rounded-md bg-white/70 border"
+                      style={{ color: sBadge.sub, borderColor: sBadge.border }}
+                    >
+                      {spotlightMember.ticketNo}
+                    </span>
+                    {spotlightMember.club && (
+                      <span className="font-bold" style={{ color: sBadge.text }}>{spotlightMember.club}</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div
+                className="photo-wall-rgb-frame p-[5px] rounded-3xl max-w-sm w-full shadow-2xl"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="bg-slate-950 rounded-[19px] overflow-hidden">
+                  <div className="relative">
+                    <img
+                      src={spotlightMember.photoUrl}
+                      alt={spotlightMember.name || "สมาชิก"}
+                      className="w-full aspect-square object-cover opacity-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setSpotlightMember(null)}
+                      className="absolute top-3 right-3 p-2 rounded-full bg-slate-950/70 hover:bg-slate-900 text-white border border-white/20 cursor-pointer"
+                      title="ปิด"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div
+                    className="p-4 text-center space-y-1 border-t"
+                    style={{ background: sBadge.bg, borderColor: sBadge.border }}
+                  >
+                    <div className="text-lg font-black" style={{ color: sBadge.text }}>
+                      {spotlightMember.name}
+                      {spotlightMember.nickname ? ` (${spotlightMember.nickname})` : ""}
+                    </div>
+                    <div className="flex items-center justify-center space-x-2 text-xs">
+                      <span
+                        className="font-mono font-extrabold px-2 py-0.5 rounded-md bg-white/70 border"
+                        style={{ color: sBadge.sub, borderColor: sBadge.border }}
+                      >
+                        {spotlightMember.ticketNo}
+                      </span>
+                      {spotlightMember.club && (
+                        <span className="font-bold" style={{ color: sBadge.text }}>{spotlightMember.club}</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }
