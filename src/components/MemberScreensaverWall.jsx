@@ -20,11 +20,61 @@ import {
   UserCheck,
   Snowflake,
   Bell,
-  BellOff
+  BellOff,
+  Play,
+  Plus
 } from "lucide-react";
 import { uploadToCloudinary } from "../utils/cloudinary";
 
 const PHOTO_WALL_STORAGE_KEY = "sme_fan_photo_wall_config_v1";
+
+// Generate clean, festive SVG portrait avatars as data URLs (100% offline-safe, zero broken links)
+function makeDemoAvatarDataUrl(initials, bgFrom, bgTo, accent = "#ffffff") {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">
+    <defs>
+      <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="${bgFrom}"/>
+        <stop offset="100%" stop-color="${bgTo}"/>
+      </linearGradient>
+      <radialGradient id="s" cx="28%" cy="22%" r="60%">
+        <stop offset="0%" stop-color="rgba(255,255,255,0.32)"/>
+        <stop offset="100%" stop-color="rgba(255,255,255,0)"/>
+      </radialGradient>
+    </defs>
+    <rect width="400" height="400" fill="url(#g)"/>
+    <rect width="400" height="400" fill="url(#s)"/>
+    <circle cx="200" cy="148" r="64" fill="rgba(255,255,255,0.24)" stroke="rgba(255,255,255,0.55)" stroke-width="4"/>
+    <path d="M92 360 C92 268, 308 268, 308 360 Z" fill="rgba(255,255,255,0.22)" stroke="rgba(255,255,255,0.45)" stroke-width="4"/>
+    <text x="200" y="168" text-anchor="middle" font-family="Prompt, sans-serif" font-size="56" font-weight="800" fill="${accent}">${initials}</text>
+    <circle cx="72" cy="76" r="6" fill="rgba(255,255,255,0.65)"/>
+    <circle cx="332" cy="96" r="4.5" fill="rgba(255,255,255,0.55)"/>
+    <circle cx="318" cy="240" r="5" fill="rgba(255,255,255,0.5)"/>
+    <circle cx="62" cy="230" r="4" fill="rgba(255,255,255,0.45)"/>
+  </svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+const DEMO_MEMBERS_SEED = [
+  { ticketNo: "TEST-001", name: "ทีป์ชลิต ทองจันทร์", nickname: "ผอ.โต๊ด", club: "สงสพัท", c1: "#ec4899", c2: "#6366f1", init: "โต๊ด" },
+  { ticketNo: "TEST-002", name: "วิกรานต์ ทั่วยาบัตร", nickname: "อาม", club: "สงสพัท", c1: "#06b6d4", c2: "#2563eb", init: "อาม" },
+  { ticketNo: "TEST-003", name: "บัญชุสา เดชาปกรณ์ชัย", nickname: "แอ๊ด", club: "สงสพัท", c1: "#f59e0b", c2: "#ef4444", init: "แอ๊ด" },
+  { ticketNo: "TEST-004", name: "พิชัย จงไพรัตน์", nickname: "ฟุก", club: "สงสพัท", c1: "#10b981", c2: "#0d9488", init: "ฟุก" },
+  { ticketNo: "TEST-005", name: "วิฑูรย์ ตันติพิมลพันธ์", nickname: "ทอง", club: "สงสพัท", c1: "#8b5cf6", c2: "#d946ef", init: "ทอง" },
+  { ticketNo: "TEST-006", name: "อรฉาย แก้วกาธร", nickname: "แอ๋ว", club: "โรตารี่", c1: "#f43f5e", c2: "#fb923c", init: "แอ๋ว" },
+  { ticketNo: "TEST-007", name: "พรกมล ยงยศยิ่ง", nickname: "ก้อย", club: "สงสพัท", c1: "#3b82f6", c2: "#8b5cf6", init: "ก้อย" },
+  { ticketNo: "TEST-008", name: "ธนากร สมบูรณ์", nickname: "บอล", club: "โรตารี่", c1: "#14b8a6", c2: "#06b6d4", init: "บอล" },
+  { ticketNo: "TEST-009", name: "สุนิสา วงศ์สวัสดิ์", nickname: "นุ่น", club: "สงสพัท", c1: "#e11d48", c2: "#9333ea", init: "นุ่น" },
+  { ticketNo: "TEST-010", name: "กิตติศักดิ์ แซ่ตั้ง", nickname: "เจ", club: "สงสพัท", c1: "#f97316", c2: "#eab308", init: "เจ" },
+  { ticketNo: "TEST-011", name: "ปิยะพร วัฒนา", nickname: "มิ้นท์", club: "โรตารี่", c1: "#22c55e", c2: "#06b6d4", init: "มิ้นท์" },
+  { ticketNo: "TEST-012", name: "ณัฐพล ศรีสุวรรณ", nickname: "ต้น", club: "สงสพัท", c1: "#6366f1", c2: "#0ea5e9", init: "ต้น" }
+].map((m) => ({
+  ticketNo: m.ticketNo,
+  name: m.name,
+  nickname: m.nickname,
+  club: m.club,
+  checkedIn: true,
+  photoUrl: makeDemoAvatarDataUrl(m.init, m.c1, m.c2)
+}));
 
 const DEFAULT_CONFIG = {
   bgImageUrl: "",
@@ -183,6 +233,8 @@ export default function MemberScreensaverWall({
   const [isUploadingBg, setIsUploadingBg] = useState(false);
   const [uploadError, setUploadError] = useState("");
   const [spotlightMember, setSpotlightMember] = useState(null);
+  const [isDemoMode, setIsDemoMode] = useState(false);
+  const [demoExtraCount, setDemoExtraCount] = useState(0);
 
   // Persist config changes
   const updateConfig = (patch) => {
@@ -277,12 +329,40 @@ export default function MemberScreensaverWall({
   );
 
   const displayedMembers = useMemo(() => {
+    if (isDemoMode) {
+      const extras = Array.from({ length: demoExtraCount }, (_, idx) => {
+        const num = DEMO_MEMBERS_SEED.length + idx + 1;
+        const palette = [
+          ["#ec4899", "#f59e0b"],
+          ["#06b6d4", "#10b981"],
+          ["#8b5cf6", "#3b82f6"],
+          ["#f43f5e", "#a855f7"]
+        ][idx % 4];
+        return {
+          ticketNo: `TEST-${String(num).padStart(3, "0")}`,
+          name: `สมาชิกทดสอบ #${num}`,
+          nickname: `ใหม่ ${num}`,
+          club: idx % 2 === 0 ? "สงสพัท" : "โรตารี่",
+          checkedIn: true,
+          photoUrl: makeDemoAvatarDataUrl(`#${num}`, palette[0], palette[1])
+        };
+      });
+      return [...DEMO_MEMBERS_SEED, ...extras];
+    }
     return registrations.filter((r) => {
       if (!r.photoUrl) return false;
       if (config.onlyCheckedIn && !r.checkedIn) return false;
       return true;
     });
-  }, [registrations, config.onlyCheckedIn]);
+  }, [registrations, config.onlyCheckedIn, isDemoMode, demoExtraCount]);
+
+  const handleToggleDemoMode = (nextState) => {
+    setIsDemoMode(nextState);
+    if (!nextState) setDemoExtraCount(0);
+    if (nextState && config.playChime) {
+      playBellChime(false);
+    }
+  };
 
   // Compute stable floating lanes, timings, and dynamic size variations for each member photo
   const floatItems = useMemo(() => {
@@ -594,16 +674,30 @@ export default function MemberScreensaverWall({
               <strong className="text-emerald-300">ลงทะเบียนเข้างาน</strong>{" "}
               ภาพของสมาชิกจะลอยขึ้นมาพร้อมกรอบไฟหลากสีในหน้านี้อัตโนมัติครับ
             </p>
-            {config.onlyCheckedIn && totalWithPhotoCount > 0 && (
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5">
               <button
                 type="button"
-                onClick={() => updateConfig({ onlyCheckedIn: false })}
-                className="inline-flex items-center space-x-2 px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs sm:text-sm font-bold shadow-lg shadow-indigo-500/30 transition-all cursor-pointer"
+                onClick={() => handleToggleDemoMode(true)}
+                className="inline-flex items-center justify-center space-x-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-500 via-pink-500 to-cyan-500 hover:brightness-110 text-white text-xs sm:text-sm font-black shadow-lg shadow-fuchsia-500/30 transition-all cursor-pointer w-full sm:w-auto"
               >
-                <Users className="w-4 h-4" />
-                <span>ดูตัวอย่างรูปทั้งหมดที่มี ({totalWithPhotoCount} รูป)</span>
+                <Play className="w-4 h-4 fill-current" />
+                <span>เปิดโหมดทดสอบ (ดูตัวอย่าง 12 คน)</span>
               </button>
-            )}
+
+              {config.onlyCheckedIn && totalWithPhotoCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => updateConfig({ onlyCheckedIn: false })}
+                  className="inline-flex items-center justify-center space-x-2 px-4 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs sm:text-sm font-bold shadow-lg shadow-indigo-500/30 transition-all cursor-pointer w-full sm:w-auto"
+                >
+                  <Users className="w-4 h-4" />
+                  <span>ดูรูปที่มีอยู่ ({totalWithPhotoCount} รูป)</span>
+                </button>
+              )}
+            </div>
+            <p className="mt-3 text-[11px] text-slate-400">
+              * โหมดทดสอบใช้ภาพจำลองเท่านั้น ไม่กระทบข้อมูลลงทะเบียนจริง
+            </p>
           </div>
         </div>
       )}
@@ -619,12 +713,17 @@ export default function MemberScreensaverWall({
             </div>
           </div>
           <div className="min-w-0">
-            <div className="text-xs sm:text-sm font-black text-white tracking-tight truncate max-w-[180px] sm:max-w-[260px]">
-              {eventConfig?.eventTitle || "งานสังสรรค์ปีใหม่ SME FAN 2026"}
+            <div className="text-xs sm:text-sm font-black text-white tracking-tight truncate max-w-[180px] sm:max-w-[260px] flex items-center space-x-1.5">
+              <span className="truncate">{eventConfig?.eventTitle || "งานสังสรรค์ปีใหม่ SME FAN 2026"}</span>
+              {isDemoMode && (
+                <span className="px-1.5 py-0.5 rounded-md bg-amber-500 text-slate-950 text-[9px] font-black shrink-0">
+                  DEMO
+                </span>
+              )}
             </div>
             <div className="text-[10px] sm:text-[11px] text-emerald-300 font-semibold flex items-center space-x-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span>ภาพสมาชิกเข้างาน • แสดง {floatItems.length} รูป</span>
+              <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${isDemoMode ? "bg-amber-400" : "bg-emerald-400"}`} />
+              <span>{isDemoMode ? `โหมดทดสอบ • แสดง ${floatItems.length} รูป` : `ภาพสมาชิกเข้างาน • แสดง ${floatItems.length} รูป`}</span>
             </div>
           </div>
         </div>
@@ -706,10 +805,10 @@ export default function MemberScreensaverWall({
       {/* ========================================================== */}
       {/* 5. BOTTOM-LEFT CONTROLS & FULLSCREEN TOOLBAR               */}
       {/* ========================================================== */}
-      <div className="absolute bottom-3 left-3 sm:bottom-5 sm:left-5 z-30 flex flex-col items-start space-y-2 max-w-[calc(100vw-24px)] sm:max-w-sm">
+      <div className="absolute bottom-3 left-3 sm:bottom-5 sm:left-5 z-30 flex flex-col items-start space-y-2 max-w-[calc(100vw-24px)]">
         {/* Expanded Settings Panel */}
         {isControlsOpen && (
-          <div className="w-full bg-slate-950/85 backdrop-blur-xl border border-white/15 rounded-2xl p-3.5 sm:p-4 shadow-2xl space-y-3 text-white">
+          <div className="w-full sm:w-80 bg-slate-950/85 backdrop-blur-xl border border-white/15 rounded-2xl p-3.5 sm:p-4 shadow-2xl space-y-3 text-white">
             <div className="flex items-center justify-between border-b border-white/10 pb-2">
               <div className="flex items-center space-x-2">
                 <SlidersHorizontal className="w-4 h-4 text-cyan-400" />
@@ -930,7 +1029,7 @@ export default function MemberScreensaverWall({
         )}
 
         {/* Compact Action Pill Row (Always accessible) */}
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setIsControlsOpen((prev) => !prev)}
@@ -939,6 +1038,41 @@ export default function MemberScreensaverWall({
             <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400" />
             <span>{isControlsOpen ? "ซ่อนตั้งค่า" : "ตั้งค่าฉากหลัง"}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => handleToggleDemoMode(!isDemoMode)}
+            className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-black shadow-xl transition-all cursor-pointer border ${
+              isDemoMode
+                ? "bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-300 shadow-amber-500/30"
+                : "bg-fuchsia-600/90 hover:bg-fuchsia-500 text-white border-fuchsia-300/40 shadow-fuchsia-500/25"
+            }`}
+            title="เปิด/ปิดโหมดทดสอบภาพสมาชิกจำลอง (ไม่กระทบข้อมูลจริง)"
+          >
+            {isDemoMode ? (
+              <>
+                <X className="w-3.5 h-3.5" />
+                <span>ปิดโหมดทดสอบ</span>
+              </>
+            ) : (
+              <>
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>โหมดทดสอบ</span>
+              </>
+            )}
+          </button>
+
+          {isDemoMode && (
+            <button
+              type="button"
+              onClick={() => setDemoExtraCount((c) => c + 1)}
+              className="flex items-center space-x-1 px-3 py-2 rounded-xl bg-indigo-600/90 hover:bg-indigo-500 text-white text-xs font-bold border border-indigo-300/40 shadow-xl transition-all cursor-pointer"
+              title="จำลองสมาชิกใหม่เข้างาน +1 คน (พร้อมเสียงกริ่งเตือน)"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>จำลอง +1 คน</span>
+            </button>
+          )}
 
           <button
             type="button"
