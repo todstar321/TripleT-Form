@@ -197,6 +197,41 @@
   animation: photoWallEdgeLight 8s ease-in-out infinite;
 }
 
+/* New Member Arrival Spotlight Pop-In & Fly-Out Animation */
+@keyframes photoWallArrivalPopIn {
+  0% {
+    transform: translate3d(0, 24px, 0) scale(0.22);
+    opacity: 0;
+  }
+  58% {
+    transform: translate3d(0, -6px, 0) scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes photoWallArrivalFlyOut {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--exit-x, 38vw), var(--exit-y, -28vh), 0) scale(0.16) rotate(var(--exit-rot, 14deg));
+    opacity: 0;
+  }
+}
+
+.photo-wall-arrival-enter {
+  animation: photoWallArrivalPopIn 0.45s cubic-bezier(0.22, 1.35, 0.36, 1) forwards;
+}
+
+.photo-wall-arrival-exit {
+  animation: photoWallArrivalFlyOut 0.72s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
 /* Print Optimization for E-Ticket */
 @media print {
   body {

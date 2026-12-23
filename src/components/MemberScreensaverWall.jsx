@@ -110,6 +110,7 @@ const DEFAULT_CONFIG = {
   showSnow: true,
   playChime: true,
   arrivalSoundUrl: DEFAULT_ARRIVAL_YOUTUBE_URL,
+  arrivalSpotlightSec: 2, // 0 = off, 1 | 2 | 3 | 5 seconds big center spotlight
   onlyCheckedIn: true
 };
 
@@ -263,6 +264,11 @@ export default function MemberScreensaverWall({
   const [spotlightMember, setSpotlightMember] = useState(null);
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [demoExtraCount, setDemoExtraCount] = useState(0);
+  const [activeArrival, setActiveArrival] = useState(null); // { member, phase: "in" | "out", exitX, exitY, exitRot, isCircle }
+  const seenTicketSetRef = useRef(null);
+  const arrivalQueueRef = useRef([]);
+  const arrivalTimersRef = useRef([]);
+  const isShowingArrivalRef = useRef(false);
 
   // Persist config changes
   const updateConfig = (patch) => {
@@ -385,6 +391,12 @@ export default function MemberScreensaverWall({
   }, [registrations, config.onlyCheckedIn, isDemoMode, demoExtraCount]);
 
   const handleToggleDemoMode = (nextState) => {
+    clearArrivalTimers();
+    arrivalQueueRef.current = [];
+    isShowingArrivalRef.current = false;
+    setActiveArrival(null);
+    // Reset seen set so switching into/out of demo mode won't pop up all 12 cards at once
+    seenTicketSetRef.current = null;
     setIsDemoMode(nextState);
     if (!nextState) setDemoExtraCount(0);
     if (nextState && config.playChime) {
@@ -558,7 +570,67 @@ export default function MemberScreensaverWall({
     playBellChime(true);
   };
 
-  // Play magical entry bell chime when entering this tab, and YouTube arrival sound when a new member checks in
+  const clearArrivalTimers = () => {
+    arrivalTimersRef.current.forEach((id) => clearTimeout(id));
+    arrivalTimersRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => clearArrivalTimers();
+  }, []);
+
+  const showNextArrival = () => {
+    if (isShowingArrivalRef.current) return;
+    const nextMember = arrivalQueueRef.current.shift();
+    if (!nextMember) return;
+
+    const holdSec = Number(config.arrivalSpotlightSec ?? 2);
+    if (holdSec <= 0) {
+      arrivalQueueRef.current = [];
+      return;
+    }
+
+    isShowingArrivalRef.current = true;
+    const seed = hashString(nextMember.ticketNo || nextMember.name || String(Date.now()));
+    const dirOptions = [
+      { x: "-38vw", y: "-26vh", rot: -14 },
+      { x: "38vw", y: "-26vh", rot: 14 },
+      { x: "-42vw", y: "10vh", rot: -18 },
+      { x: "42vw", y: "10vh", rot: 18 },
+      { x: "-30vw", y: "-36vh", rot: -10 },
+      { x: "30vw", y: "-36vh", rot: 10 }
+    ];
+    const dir = dirOptions[seed % dirOptions.length];
+    const isCircle =
+      config.photoShape === "circle"
+        ? true
+        : config.photoShape === "square"
+          ? false
+          : (seed % 2 === 0);
+
+    setActiveArrival({
+      member: nextMember,
+      phase: "in",
+      exitX: dir.x,
+      exitY: dir.y,
+      exitRot: `${dir.rot}deg`,
+      isCircle
+    });
+
+    const holdMs = holdSec * 1000;
+    const exitTimer = setTimeout(() => {
+      setActiveArrival((prev) => (prev ? { ...prev, phase: "out" } : null));
+      const doneTimer = setTimeout(() => {
+        setActiveArrival(null);
+        isShowingArrivalRef.current = false;
+        showNextArrival();
+      }, 740);
+      arrivalTimersRef.current.push(doneTimer);
+    }, holdMs);
+    arrivalTimersRef.current.push(exitTimer);
+  };
+
+  // Play magical entry bell chime when entering this tab
   useEffect(() => {
     if (config.playChime) {
       playBellChime(false);
@@ -566,14 +638,37 @@ export default function MemberScreensaverWall({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Detect newly arrived members (real check-ins OR demo "+1" button) -> sound + big center pop-in!
   useEffect(() => {
-    const currentCount = displayedMembers.length;
-    if (prevPhotoCountRef.current !== null && currentCount > prevPhotoCountRef.current && config.playChime) {
-      playArrivalSound();
+    const keys = displayedMembers.map((m) => m.ticketNo || m.name);
+
+    // First load or mode switch baseline: record existing without spamming popups
+    if (seenTicketSetRef.current === null) {
+      seenTicketSetRef.current = new Set(keys);
+      prevPhotoCountRef.current = displayedMembers.length;
+      return;
     }
-    prevPhotoCountRef.current = currentCount;
+
+    const newlyAdded = displayedMembers.filter((m) => {
+      const k = m.ticketNo || m.name;
+      return !seenTicketSetRef.current.has(k);
+    });
+
+    seenTicketSetRef.current = new Set(keys);
+
+    if (newlyAdded.length > 0 && displayedMembers.length >= (prevPhotoCountRef.current || 0)) {
+      if (config.playChime) {
+        playArrivalSound();
+      }
+      if (Number(config.arrivalSpotlightSec ?? 2) > 0) {
+        newlyAdded.forEach((m) => arrivalQueueRef.current.push(m));
+        showNextArrival();
+      }
+    }
+
+    prevPhotoCountRef.current = displayedMembers.length;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayedMembers.length, config.playChime]);
+  }, [displayedMembers, config.playChime, config.arrivalSpotlightSec, config.photoShape]);
 
   // Smooth 60fps falling snow canvas effect
   useEffect(() => {
@@ -1127,6 +1222,33 @@ export default function MemberScreensaverWall({
                 </div>
               </div>
 
+              {/* Arrival Center Spotlight Duration */}
+              <div className="space-y-1">
+                <span className="text-[11px] font-bold text-slate-300">โชว์คนใหม่กลางจอ (วินาที)</span>
+                <div className="flex rounded-xl bg-white/5 p-0.5 border border-white/10">
+                  {[
+                    { id: 0, label: "ปิด" },
+                    { id: 1, label: "1 วิ" },
+                    { id: 2, label: "2 วิ" },
+                    { id: 3, label: "3 วิ" },
+                    { id: 5, label: "5 วิ" }
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => updateConfig({ arrivalSpotlightSec: opt.id })}
+                      className={`flex-1 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        Number(config.arrivalSpotlightSec ?? 2) === opt.id
+                          ? "bg-amber-400 text-slate-950 shadow-sm"
+                          : "text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Arrival Sound YouTube URL */}
               <div className="space-y-1 pt-0.5">
                 <div className="flex items-center justify-between">
@@ -1305,6 +1427,71 @@ export default function MemberScreensaverWall({
           </button>
         </div>
       </div>
+
+      {/* ========================================================== */}
+      {/* 5.5 BIG CENTER WELCOME POP-IN FOR NEW ARRIVALS             */}
+      {/* ========================================================== */}
+      {activeArrival && (
+        <div
+          className="absolute inset-0 z-40 flex items-center justify-center pointer-events-none p-4"
+          style={{
+            "--exit-x": activeArrival.exitX,
+            "--exit-y": activeArrival.exitY,
+            "--exit-rot": activeArrival.exitRot
+          }}
+        >
+          <div
+            className={
+              activeArrival.phase === "out"
+                ? "photo-wall-arrival-exit"
+                : "photo-wall-arrival-enter"
+            }
+          >
+            <div className="flex flex-col items-center">
+              <div className="mb-3 px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-400 via-pink-500 to-cyan-400 text-slate-950 text-xs sm:text-sm font-black shadow-2xl tracking-wide flex items-center space-x-1.5">
+                <Sparkles className="w-4 h-4" />
+                <span>ยินดีต้อนรับเข้างาน!</span>
+              </div>
+
+              {activeArrival.isCircle ? (
+                <div className="photo-wall-rgb-frame p-[6px] sm:p-[7px] rounded-full w-64 h-64 sm:w-80 sm:h-80 shadow-2xl">
+                  <img
+                    src={activeArrival.member.photoUrl}
+                    alt={activeArrival.member.name || "สมาชิกใหม่"}
+                    className="w-full h-full rounded-full object-cover opacity-100 bg-slate-950"
+                  />
+                </div>
+              ) : (
+                <div className="photo-wall-rgb-frame p-[6px] sm:p-[7px] rounded-3xl w-64 sm:w-80 shadow-2xl">
+                  <div className="rounded-[20px] overflow-hidden bg-slate-950">
+                    <img
+                      src={activeArrival.member.photoUrl}
+                      alt={activeArrival.member.name || "สมาชิกใหม่"}
+                      className="w-64 h-64 sm:w-80 sm:h-80 object-cover opacity-100 block"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-3 px-5 py-2.5 rounded-2xl bg-slate-950/90 backdrop-blur-xl border border-white/20 shadow-2xl text-center">
+                <div className="text-lg sm:text-2xl font-black text-white leading-tight">
+                  {activeArrival.member.nickname
+                    ? `${activeArrival.member.nickname} (${activeArrival.member.name})`
+                    : activeArrival.member.name}
+                </div>
+                <div className="mt-1 flex items-center justify-center space-x-2 text-xs">
+                  <span className="font-mono font-bold text-amber-300 bg-amber-500/15 px-2.5 py-0.5 rounded-md border border-amber-500/30">
+                    {activeArrival.member.ticketNo}
+                  </span>
+                  {activeArrival.member.club && (
+                    <span className="text-slate-200 font-semibold">{activeArrival.member.club}</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ========================================================== */}
       {/* 6. SPOTLIGHT MODAL WHEN CLICKING A FLOATING PHOTO          */}
