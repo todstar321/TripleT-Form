@@ -97,6 +97,7 @@ import { cleanPhoneNumber } from "../utils/phoneFormatter";
 import { bgAudio } from "../utils/backgroundAudio";
 import { luckyDrawAudio, DRAW_AUDIO_CONFIG } from "../utils/luckyDrawAudio";
 import ContestRevealStage from "./ContestRevealStage";
+import MemberScreensaverWall from "./MemberScreensaverWall";
 
 // Shared singleton AudioContext to prevent lag, browser context exhaustion, and latency
 let sharedAudioCtx = null;
@@ -139,7 +140,7 @@ export default function EventCheckInHub({
   seatingPlan: seatingPlanProp,
   onUpdateSeatingPlan: onUpdateSeatingPlanProp
 }) {
-  // Main Tab: "checkin" | "seating" | "gifts" | "shirts" | "contest" | "lucky_draw" | "survey"
+  // Main Tab: "checkin" | "seating" | "gifts" | "shirts" | "contest" | "lucky_draw" | "survey" | "photo_wall"
   const [activeMainTab, setActiveMainTab] = useState("checkin");
 
   // ==========================================================
@@ -936,6 +937,10 @@ export default function EventCheckInHub({
   const totalCount = registrations.length;
   const checkedInList = useMemo(() => registrations.filter(r => r.checkedIn), [registrations]);
   const checkedInCount = checkedInList.length;
+  const checkedInPhotoCount = useMemo(
+    () => checkedInList.filter(r => Boolean(r.photoUrl)).length,
+    [checkedInList]
+  );
   const giftList = useMemo(
     () => registrations.filter(r => r.giftNumber).sort((a, b) => (a.giftNumber || 0) - (b.giftNumber || 0)),
     [registrations]
@@ -1680,21 +1685,21 @@ export default function EventCheckInHub({
           </div>
         </header>
 
-        {/* 6 Main Tabs Header (Pinned directly under header) */}
-        <div className="bg-slate-900/95 px-3 sm:px-6">
-          <div className="max-w-7xl mx-auto flex items-center space-x-1.5 sm:space-x-2.5 overflow-x-auto py-2 scrollbar-none">
+        {/* 8 Main Tabs Header (Pinned directly under header) */}
+        <div className="bg-slate-900/95 px-2.5 sm:px-4">
+          <div className="max-w-[1600px] mx-auto flex items-center space-x-1 sm:space-x-1.5 overflow-x-auto py-2 scrollbar-none">
             
             {/* Tab 1: ลงทะเบียนเข้างาน */}
             <button
               type="button"
               onClick={() => setActiveMainTab("checkin")}
-              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-all shrink-0 cursor-pointer ${
+              className={`flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                 activeMainTab === "checkin"
                   ? "bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/30"
                   : "text-slate-400 hover:text-white hover:bg-white/5"
               }`}
             >
-              <Camera className="w-4 h-4" />
+              <Camera className="w-4 h-4 shrink-0" />
               <span>ลงทะเบียนเข้างาน ({checkedInCount}/{totalCount})</span>
             </button>
 
@@ -1702,13 +1707,13 @@ export default function EventCheckInHub({
             <button
               type="button"
               onClick={() => setActiveMainTab("seating")}
-              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-all shrink-0 cursor-pointer ${
+              className={`flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                 activeMainTab === "seating"
                   ? "bg-sky-500 text-slate-950 shadow-md shadow-sky-500/30"
                   : "text-slate-400 hover:text-white hover:bg-white/5"
               }`}
             >
-              <Armchair className="w-4 h-4" />
+              <Armchair className="w-4 h-4 shrink-0" />
               <span>เลือกโต๊ะ/ที่นั่ง ({seatingStats.bookedCount}/{seatingStats.openCapacity})</span>
               {seatingStats.pendingChangeRequestCount > 0 && (
                 <span
@@ -1720,80 +1725,94 @@ export default function EventCheckInHub({
               )}
             </button>
 
-            {/* Tab 2: ลงทะเบียนจับของขวัญ */}
+            {/* Tab 3: ลงทะเบียนจับของขวัญ */}
             <button
               type="button"
               onClick={() => setActiveMainTab("gifts")}
-              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-all shrink-0 cursor-pointer ${
+              className={`flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                 activeMainTab === "gifts"
                   ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/30"
                   : "text-slate-400 hover:text-white hover:bg-white/5"
               }`}
             >
-              <Gift className="w-4 h-4" />
+              <Gift className="w-4 h-4 shrink-0" />
               <span>ลงทะเบียนจับของขวัญ ({giftCount})</span>
             </button>
 
-            {/* Tab 3: ลงทะเบียนรับเสื้อ */}
+            {/* Tab 4: ลงทะเบียนรับเสื้อ */}
             <button
               type="button"
               onClick={() => setActiveMainTab("shirts")}
-              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-all shrink-0 cursor-pointer ${
+              className={`flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                 activeMainTab === "shirts"
                   ? "bg-teal-500 text-slate-950 shadow-md shadow-teal-500/30"
                   : "text-slate-400 hover:text-white hover:bg-white/5"
               }`}
             >
-              <Shirt className="w-4 h-4" />
+              <Shirt className="w-4 h-4 shrink-0" />
               <span>ลงทะเบียนรับเสื้อ ({shirtReceivedCount}/{shirtTotalCount})</span>
             </button>
 
-            {/* Tab 4: การประกวดการแข่งขัน */}
+            {/* Tab 5: การประกวดการแข่งขัน */}
             <button
               type="button"
               onClick={() => setActiveMainTab("contest")}
-              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-all shrink-0 cursor-pointer ${
+              className={`flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                 activeMainTab === "contest"
                   ? "bg-rose-500 text-white shadow-md shadow-rose-500/30"
                   : "text-slate-400 hover:text-white hover:bg-white/5"
               }`}
             >
-              <Crown className="w-4 h-4" />
+              <Crown className="w-4 h-4 shrink-0" />
               <span>การประกวดการแข่งขัน</span>
               {eventConfig?.isVotingOpen && (
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" title="ระบบโหวตกำลังเปิดอยู่"></span>
               )}
             </button>
 
-            {/* Tab 5: Random จับของรางวัล */}
+            {/* Tab 6: Random จับของรางวัล */}
             <button
               type="button"
               onClick={() => setActiveMainTab("lucky_draw")}
-              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-all shrink-0 cursor-pointer ${
+              className={`flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                 activeMainTab === "lucky_draw"
                   ? "bg-indigo-500 text-white shadow-md shadow-indigo-500/30"
                   : "text-slate-400 hover:text-white hover:bg-white/5"
               }`}
             >
-              <Dices className="w-4 h-4" />
+              <Dices className="w-4 h-4 shrink-0" />
               <span>Random จับของรางวัล</span>
             </button>
 
-            {/* Tab 6: แบบประเมินความพึงพอใจ */}
+            {/* Tab 7: แบบประเมินความพึงพอใจ */}
             <button
               type="button"
               onClick={() => setActiveMainTab("survey")}
-              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-all shrink-0 cursor-pointer ${
+              className={`flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                 activeMainTab === "survey"
                   ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/30"
                   : "text-slate-400 hover:text-white hover:bg-white/5"
               }`}
             >
-              <Star className="w-4 h-4" />
+              <Star className="w-4 h-4 shrink-0" />
               <span>แบบประเมินความพึงพอใจ ({surveyStats.total})</span>
               {eventConfig?.isSurveyOpen && (
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" title="ระบบประเมินกำลังเปิดอยู่"></span>
               )}
+            </button>
+
+            {/* Tab 8: ภาพสมาชิก (Live Screensaver Photo Wall) */}
+            <button
+              type="button"
+              onClick={() => setActiveMainTab("photo_wall")}
+              className={`flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer whitespace-nowrap ${
+                activeMainTab === "photo_wall"
+                  ? "bg-gradient-to-r from-fuchsia-500 via-pink-500 to-cyan-500 text-white shadow-md shadow-fuchsia-500/30"
+                  : "text-slate-400 hover:text-white hover:bg-white/5"
+              }`}
+            >
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span>ภาพสมาชิก ({checkedInPhotoCount})</span>
             </button>
 
           </div>
@@ -5358,6 +5377,23 @@ export default function EventCheckInHub({
           </main>
         );
       })()}
+
+      {/* ========================================================== */}
+      {/* TAB 8: ภาพสมาชิก (LIVE FLOATING PHOTO SCREENSAVER WALL)    */}
+      {/* ========================================================== */}
+      {activeMainTab === "photo_wall" && (
+        <MemberScreensaverWall
+          eventConfig={eventConfig}
+          setEventConfig={setEventConfig}
+          registrations={registrations}
+          checkedInCount={checkedInCount}
+          totalCount={totalCount}
+          giftCount={giftCount}
+          shirtReceivedCount={shirtReceivedCount}
+          shirtTotalCount={shirtTotalCount}
+          seatingStats={seatingStats}
+        />
+      )}
 
       {/* ========================================================== */}
       {/* MODAL 1: CAMERA QR SCANNER MODAL                          */}

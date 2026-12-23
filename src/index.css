@@ -73,6 +73,130 @@
   background: rgba(148, 163, 184, 0.7);
 }
 
+/* Hide scrollbar utility */
+.no-scrollbar::-webkit-scrollbar,
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar,
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* ========================================================== */
+/* Member Screensaver Photo Wall Animations                   */
+/* ========================================================== */
+@keyframes photoWallFloatUp {
+  0% {
+    transform: translate3d(0, 112vh, 0) scale(var(--scale-start, 0.72)) rotate(var(--tilt-start, -2deg));
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  30% {
+    transform: translate3d(calc(var(--sway-x, 28px) * 0.65), 68vh, 0) scale(var(--scale-mid-a, 1.08)) rotate(var(--tilt-mid, 2deg));
+    opacity: 1;
+  }
+  58% {
+    transform: translate3d(var(--sway-x, 28px), 34vh, 0) scale(var(--scale-mid-b, 0.84)) rotate(var(--tilt-end, -1.5deg));
+    opacity: 1;
+  }
+  82% {
+    transform: translate3d(calc(var(--sway-x, 28px) * -0.4), 6vh, 0) scale(var(--scale-peak, 1.12)) rotate(var(--tilt-mid, 1.5deg));
+    opacity: 1;
+  }
+  93% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(calc(var(--sway-x, 28px) * -0.6), -38vh, 0) scale(var(--scale-end, 0.82)) rotate(var(--tilt-end, -1.5deg));
+    opacity: 0;
+  }
+}
+
+@keyframes photoWallBorderCycle {
+  0% {
+    background-position: 0% 50%;
+    box-shadow:
+      0 0 18px rgba(244, 63, 94, 0.72),
+      0 0 36px rgba(244, 63, 94, 0.35);
+  }
+  25% {
+    background-position: 50% 100%;
+    box-shadow:
+      0 0 18px rgba(251, 191, 36, 0.75),
+      0 0 36px rgba(251, 191, 36, 0.35);
+  }
+  50% {
+    background-position: 100% 50%;
+    box-shadow:
+      0 0 18px rgba(16, 185, 129, 0.75),
+      0 0 36px rgba(16, 185, 129, 0.35);
+  }
+  75% {
+    background-position: 50% 0%;
+    box-shadow:
+      0 0 18px rgba(56, 189, 248, 0.78),
+      0 0 36px rgba(139, 92, 246, 0.42);
+  }
+  100% {
+    background-position: 0% 50%;
+    box-shadow:
+      0 0 18px rgba(244, 63, 94, 0.72),
+      0 0 36px rgba(244, 63, 94, 0.35);
+  }
+}
+
+@keyframes photoWallEdgeLight {
+  0%, 100% {
+    opacity: 0.55;
+    filter: hue-rotate(0deg);
+  }
+  50% {
+    opacity: 0.9;
+    filter: hue-rotate(120deg);
+  }
+}
+
+.photo-wall-floater {
+  position: absolute;
+  top: 0;
+  will-change: transform, opacity;
+  animation-name: photoWallFloatUp;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.photo-wall-floater:hover {
+  z-index: 40 !important;
+}
+
+.photo-wall-rgb-frame {
+  background: linear-gradient(
+    135deg,
+    #f43f5e,
+    #fb923c,
+    #facc15,
+    #10b981,
+    #06b6d4,
+    #3b82f6,
+    #a855f7,
+    #ec4899,
+    #f43f5e
+  );
+  background-size: 300% 300%;
+  animation-name: photoWallBorderCycle;
+  animation-duration: 6s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.photo-wall-edge-glow {
+  animation: photoWallEdgeLight 8s ease-in-out infinite;
+}
+
 /* Print Optimization for E-Ticket */
 @media print {
   body {

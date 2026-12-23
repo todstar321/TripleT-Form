@@ -1,0 +1,1012 @@
+import React, { useState, useEffect, useMemo, useRef } from "react";
+import {
+  Maximize2,
+  Minimize2,
+  SlidersHorizontal,
+  Upload,
+  RotateCcw,
+  Sparkles,
+  Users,
+  CheckCircle2,
+  Gift,
+  Armchair,
+  Shirt,
+  Image as ImageIcon,
+  Eye,
+  EyeOff,
+  X,
+  Camera,
+  Loader2,
+  UserCheck,
+  Snowflake,
+  Bell,
+  BellOff
+} from "lucide-react";
+import { uploadToCloudinary } from "../utils/cloudinary";
+
+const PHOTO_WALL_STORAGE_KEY = "sme_fan_photo_wall_config_v1";
+
+const DEFAULT_CONFIG = {
+  bgImageUrl: "",
+  bgOpacity: 75, // default 75% intensity as requested
+  photoSize: "auto", // "auto" | "sm" | "md" | "lg"
+  speed: "medium", // "slow" | "medium" | "fast"
+  showCaptions: true,
+  showStatsHud: true,
+  showEdgeLights: true,
+  showSnow: true,
+  playChime: true,
+  onlyCheckedIn: true
+};
+
+// Magical crystal/bell chime synthesized with Web Audio API (no external audio file needed)
+let chimeAudioCtx = null;
+function playBellChime(isArrival = false) {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!chimeAudioCtx || chimeAudioCtx.state === "closed") {
+      chimeAudioCtx = new AudioCtx();
+    }
+    if (chimeAudioCtx.state === "suspended") {
+      chimeAudioCtx.resume().catch(() => {});
+    }
+    const ctx = chimeAudioCtx;
+    const now = ctx.currentTime;
+
+    // Entry chime: sparkling festive bell chord; Arrival chime: gentle two-note ding-dong
+    const notes = isArrival
+      ? [
+          { freq: 1046.5, start: 0, dur: 0.75, vol: 0.14 },     // C6
+          { freq: 1318.51, start: 0.14, dur: 1.05, vol: 0.16 }  // E6
+        ]
+      : [
+          { freq: 783.99, start: 0, dur: 1.1, vol: 0.13 },      // G5
+          { freq: 1046.5, start: 0.11, dur: 1.25, vol: 0.16 },  // C6
+          { freq: 1318.51, start: 0.22, dur: 1.4, vol: 0.14 },  // E6
+          { freq: 1567.98, start: 0.34, dur: 1.75, vol: 0.15 }  // G6
+        ];
+
+    notes.forEach(({ freq, start, dur, vol }) => {
+      // Fundamental bell tone
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + start);
+      gain.gain.setValueAtTime(0.0001, now + start);
+      gain.gain.exponentialRampToValueAtTime(vol, now + start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + start);
+      osc.stop(now + start + dur + 0.05);
+
+      // Subtle crystalline harmonic overtone
+      const overtone = ctx.createOscillator();
+      const overGain = ctx.createGain();
+      overtone.type = "triangle";
+      overtone.frequency.setValueAtTime(freq * 2.0, now + start);
+      overGain.gain.setValueAtTime(0.0001, now + start);
+      overGain.gain.exponentialRampToValueAtTime(vol * 0.28, now + start + 0.01);
+      overGain.gain.exponentialRampToValueAtTime(0.0001, now + start + dur * 0.55);
+      overtone.connect(overGain);
+      overGain.connect(ctx.destination);
+      overtone.start(now + start);
+      overtone.stop(now + start + dur * 0.6);
+    });
+  } catch (e) {
+    // Gracefully ignore if browser blocks audio before user gesture
+  }
+}
+
+const SIZE_CLASSES = {
+  sm: { box: "w-28 sm:w-32", img: "w-28 h-28 sm:w-32 sm:h-32", text: "text-[10px]", sub: "text-[9px]" },
+  md: { box: "w-36 sm:w-44", img: "w-36 h-36 sm:w-44 sm:h-44", text: "text-xs", sub: "text-[10px]" },
+  lg: { box: "w-44 sm:w-56", img: "w-44 h-44 sm:w-56 sm:h-56", text: "text-sm", sub: "text-[11px]" }
+};
+
+const SPEED_DURATIONS = {
+  slow: [24, 34],
+  medium: [16, 25],
+  fast: [10, 16]
+};
+
+// Deterministic pseudo-random helper so each member gets a stable, well-spread lane
+function hashString(str = "") {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+// Compress local fallback image to keep localStorage safe if Cloudinary isn't configured
+function compressImageToDataUrl(file, maxWidth = 1920, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxWidth / img.width);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = reject;
+      img.src = ev.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+export default function MemberScreensaverWall({
+  eventConfig,
+  setEventConfig,
+  registrations = [],
+  checkedInCount = 0,
+  totalCount = 0,
+  giftCount = 0,
+  shirtReceivedCount = 0,
+  shirtTotalCount = 0,
+  seatingStats = { bookedCount: 0, openCapacity: 0 }
+}) {
+  const containerRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const snowCanvasRef = useRef(null);
+  const prevPhotoCountRef = useRef(null);
+
+  // Load persisted config (eventConfig -> localStorage -> defaults)
+  const [config, setConfig] = useState(() => {
+    try {
+      const saved = localStorage.getItem(PHOTO_WALL_STORAGE_KEY);
+      const parsed = saved ? JSON.parse(saved) : {};
+      return {
+        ...DEFAULT_CONFIG,
+        ...parsed,
+        ...(eventConfig?.photoWallConfig || {})
+      };
+    } catch {
+      return {
+        ...DEFAULT_CONFIG,
+        ...(eventConfig?.photoWallConfig || {})
+      };
+    }
+  });
+
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isControlsOpen, setIsControlsOpen] = useState(true);
+  const [isUploadingBg, setIsUploadingBg] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const [spotlightMember, setSpotlightMember] = useState(null);
+
+  // Persist config changes
+  const updateConfig = (patch) => {
+    setConfig((prev) => {
+      const next = typeof patch === "function" ? patch(prev) : { ...prev, ...patch };
+      try {
+        localStorage.setItem(PHOTO_WALL_STORAGE_KEY, JSON.stringify(next));
+      } catch (e) {
+        console.warn("Could not save photo wall config to localStorage:", e);
+      }
+      if (setEventConfig) {
+        setEventConfig((prevEvent) => ({
+          ...(prevEvent || {}),
+          photoWallConfig: next
+        }));
+      }
+      return next;
+    });
+  };
+
+  // Listen to browser fullscreen changes (handles Esc key)
+  useEffect(() => {
+    const handleFsChange = () => {
+      const fsEl =
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.mozFullScreenElement ||
+        document.msFullscreenElement;
+      const active = Boolean(fsEl && fsEl === containerRef.current);
+      setIsFullscreen(active);
+      // Automatically collapse controls drawer when entering fullscreen for a clean stage view
+      if (active) setIsControlsOpen(false);
+    };
+    document.addEventListener("fullscreenchange", handleFsChange);
+    document.addEventListener("webkitfullscreenchange", handleFsChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFsChange);
+      document.removeEventListener("webkitfullscreenchange", handleFsChange);
+    };
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      const fsEl =
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.mozFullScreenElement ||
+        document.msFullscreenElement;
+      if (fsEl) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) await document.webkitExitFullscreen();
+      } else if (containerRef.current) {
+        if (containerRef.current.requestFullscreen) await containerRef.current.requestFullscreen();
+        else if (containerRef.current.webkitRequestFullscreen) await containerRef.current.webkitRequestFullscreen();
+      }
+    } catch (err) {
+      console.warn("Fullscreen error:", err);
+    }
+  };
+
+  // Upload custom background image
+  const handleBackgroundFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadError("");
+    setIsUploadingBg(true);
+    try {
+      // Try Cloudinary first, fallback to compressed Data URL
+      let uploadedUrl = "";
+      try {
+        uploadedUrl = await uploadToCloudinary(file, {}, "photo_wall_bg");
+      } catch {
+        uploadedUrl = "";
+      }
+      if (!uploadedUrl || !uploadedUrl.startsWith("http")) {
+        uploadedUrl = await compressImageToDataUrl(file, 1920, 0.8);
+      }
+      updateConfig({ bgImageUrl: uploadedUrl });
+    } catch (err) {
+      console.error("Failed to load background image:", err);
+      setUploadError("ไม่สามารถโหลดรูปภาพได้ กรุณาลองไฟล์ JPG/PNG อื่น");
+    } finally {
+      setIsUploadingBg(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  // Filter member photos to display
+  const totalWithPhotoCount = useMemo(
+    () => registrations.filter((r) => Boolean(r.photoUrl)).length,
+    [registrations]
+  );
+
+  const displayedMembers = useMemo(() => {
+    return registrations.filter((r) => {
+      if (!r.photoUrl) return false;
+      if (config.onlyCheckedIn && !r.checkedIn) return false;
+      return true;
+    });
+  }, [registrations, config.onlyCheckedIn]);
+
+  // Compute stable floating lanes, timings, and dynamic size variations for each member photo
+  const floatItems = useMemo(() => {
+    const [minDur, maxDur] = SPEED_DURATIONS[config.speed] || SPEED_DURATIONS.medium;
+    const count = displayedMembers.length;
+    if (count === 0) return [];
+
+    // Spread cards across 4–82% horizontal space so frames don't clip awkwardly on right edge
+    const laneCount = Math.min(Math.max(count, 4), 10);
+    const sizeTiers = ["sm", "md", "lg"];
+
+    return displayedMembers.map((member, idx) => {
+      const seed = hashString(member.ticketNo || member.name || String(idx));
+      const laneIdx = idx % laneCount;
+      const baseLeft = 4 + (laneIdx / Math.max(laneCount - 1, 1)) * 78;
+      const jitter = ((seed % 11) - 5) * 1.4;
+      const leftPct = Math.max(2, Math.min(82, baseLeft + jitter));
+
+      const durRange = maxDur - minDur;
+      const duration = minDur + ((seed % 100) / 100) * durRange;
+
+      // Distribute initial negative delays evenly so screen is full immediately upon opening
+      const delay = -(((idx / Math.max(count, 1)) * duration) + ((seed % 17) * 0.45));
+
+      const swayX = ((seed % 2 === 0 ? 1 : -1) * (16 + (seed % 26)));
+      const tiltStart = ((seed % 7) - 3) * 1.2;
+      const tiltMid = -tiltStart * 0.85;
+      const tiltEnd = tiltStart * 0.65;
+      const borderDelay = -((seed % 60) / 10);
+
+      // Dynamic automatic size tier + organic breathing scale keyframes
+      const isAutoSize = config.photoSize === "auto";
+      const tier = isAutoSize ? sizeTiers[seed % sizeTiers.length] : (SIZE_CLASSES[config.photoSize] ? config.photoSize : "md");
+      const sizePreset = SIZE_CLASSES[tier];
+
+      const scaleStart = isAutoSize ? (0.68 + ((seed % 30) / 100)) : 0.92;
+      const scaleMidA = isAutoSize ? (seed % 2 === 0 ? 1.18 : 0.78) : 1.02;
+      const scaleMidB = isAutoSize ? (seed % 2 === 0 ? 0.80 : 1.15) : 0.98;
+      const scalePeak = isAutoSize ? (seed % 3 === 0 ? 1.24 : 0.92) : 1.03;
+      const scaleEnd = isAutoSize ? (0.72 + (((seed >> 3) % 28) / 100)) : 0.94;
+
+      // Larger photos slightly higher z-index for natural depth layering
+      const zIndex = 10 + (tier === "lg" ? 8 : tier === "md" ? 4 : 0) + (idx % 6);
+
+      return {
+        member,
+        leftPct,
+        duration,
+        delay,
+        swayX,
+        tiltStart,
+        tiltMid,
+        tiltEnd,
+        borderDelay,
+        scaleStart,
+        scaleMidA,
+        scaleMidB,
+        scalePeak,
+        scaleEnd,
+        sizePreset,
+        zIndex
+      };
+    });
+  }, [displayedMembers, config.speed, config.photoSize]);
+
+  // Play magical entry bell chime when entering this tab, and softer arrival chime on new member photo
+  useEffect(() => {
+    if (config.playChime) {
+      playBellChime(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const currentCount = displayedMembers.length;
+    if (prevPhotoCountRef.current !== null && currentCount > prevPhotoCountRef.current && config.playChime) {
+      playBellChime(true);
+    }
+    prevPhotoCountRef.current = currentCount;
+  }, [displayedMembers.length, config.playChime]);
+
+  // Smooth 60fps falling snow canvas effect
+  useEffect(() => {
+    if (!config.showSnow) return;
+    const canvas = snowCanvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+
+    const ctx = canvas.getContext("2d");
+    let animId = null;
+    let width = container.clientWidth || window.innerWidth;
+    let height = container.clientHeight || window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const resize = () => {
+      width = container.clientWidth || window.innerWidth;
+      height = container.clientHeight || window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+
+    const flakeCount = Math.min(120, Math.max(55, Math.round((width * height) / 14000)));
+    const flakes = Array.from({ length: flakeCount }, (_, i) => ({
+      x: Math.random() * width,
+      y: Math.random() * height,
+      r: 1.2 + Math.random() * 3.6,
+      speedY: 0.45 + Math.random() * 1.15,
+      driftPhase: Math.random() * Math.PI * 2,
+      driftSpeed: 0.008 + Math.random() * 0.018,
+      driftAmp: 0.35 + Math.random() * 0.9,
+      opacity: 0.38 + Math.random() * 0.57,
+      twinkle: i % 5 === 0
+    }));
+
+    const render = () => {
+      ctx.clearRect(0, 0, width, height);
+      for (let i = 0; i < flakes.length; i++) {
+        const f = flakes[i];
+        f.driftPhase += f.driftSpeed;
+        f.x += Math.sin(f.driftPhase) * f.driftAmp;
+        f.y += f.speedY;
+
+        if (f.y > height + 8) {
+          f.y = -8;
+          f.x = Math.random() * width;
+        }
+        if (f.x > width + 8) f.x = -8;
+        if (f.x < -8) f.x = width + 8;
+
+        const alpha = f.twinkle
+          ? f.opacity * (0.65 + 0.35 * Math.sin(f.driftPhase * 3))
+          : f.opacity;
+
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(2)})`;
+        ctx.fill();
+
+        // Soft sparkle halo for larger foreground snowflakes
+        if (f.r > 3.2) {
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r * 2.1, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(224, 242, 254, ${(alpha * 0.22).toFixed(2)})`;
+          ctx.fill();
+        }
+      }
+      animId = requestAnimationFrame(render);
+    };
+    animId = requestAnimationFrame(render);
+
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
+    if (observer) observer.observe(container);
+    window.addEventListener("resize", resize);
+
+    return () => {
+      if (animId) cancelAnimationFrame(animId);
+      if (observer) observer.disconnect();
+      window.removeEventListener("resize", resize);
+    };
+  }, [config.showSnow]);
+
+  const checkInPct = totalCount > 0 ? Math.round((checkedInCount / totalCount) * 100) : 0;
+
+  return (
+    <div
+      ref={containerRef}
+      className={`relative w-full overflow-hidden bg-slate-950 select-none ${
+        isFullscreen ? "h-screen w-screen" : "h-[calc(100vh-128px)] min-h-[580px]"
+      }`}
+    >
+      {/* ========================================================== */}
+      {/* 1. BACKGROUND LAYER (Adjustable opacity, default 75%)      */}
+      {/* ========================================================== */}
+      <div className="absolute inset-0 bg-slate-950" />
+
+      {config.bgImageUrl ? (
+        <img
+          src={config.bgImageUrl}
+          alt="ฉากหลัง"
+          className="absolute inset-0 w-full h-full object-cover transition-opacity duration-300 pointer-events-none"
+          style={{ opacity: Math.max(0.05, Math.min(1, (config.bgOpacity ?? 75) / 100)) }}
+        />
+      ) : (
+        <div
+          className="absolute inset-0 pointer-events-none transition-opacity duration-300"
+          style={{
+            opacity: Math.max(0.15, Math.min(1, (config.bgOpacity ?? 75) / 100)),
+            background:
+              "radial-gradient(circle at 20% 20%, rgba(236, 72, 153, 0.35) 0%, transparent 45%), " +
+              "radial-gradient(circle at 80% 15%, rgba(56, 189, 248, 0.35) 0%, transparent 45%), " +
+              "radial-gradient(circle at 50% 85%, rgba(245, 158, 11, 0.28) 0%, transparent 50%), " +
+              "linear-gradient(135deg, #020617 0%, #0f172a 45%, #1e1b4b 100%)"
+          }}
+        />
+      )}
+
+      {/* Soft ambient vignette so corners & HUD stay legible */}
+      <div
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background:
+            "radial-gradient(circle at center, transparent 42%, rgba(2, 6, 23, 0.42) 100%)"
+        }}
+      />
+
+      {/* Festive subtle side edge neon light bars (สลับสีซ้าย-ขวา) */}
+      {config.showEdgeLights && (
+        <>
+          <div
+            className="absolute top-0 bottom-0 left-0 w-1.5 sm:w-2 pointer-events-none photo-wall-edge-glow z-20"
+            style={{
+              background:
+                "linear-gradient(180deg, #f43f5e, #facc15, #10b981, #06b6d4, #a855f7, #f43f5e)",
+              boxShadow: "0 0 24px rgba(168, 85, 247, 0.6)"
+            }}
+          />
+          <div
+            className="absolute top-0 bottom-0 right-0 w-1.5 sm:w-2 pointer-events-none photo-wall-edge-glow z-20"
+            style={{
+              background:
+                "linear-gradient(180deg, #06b6d4, #a855f7, #f43f5e, #facc15, #10b981, #06b6d4)",
+              boxShadow: "0 0 24px rgba(6, 182, 212, 0.6)",
+              animationDelay: "-4s"
+            }}
+          />
+        </>
+      )}
+
+      {/* ========================================================== */}
+      {/* 2. FLOATING MEMBER PHOTOS LAYER (ALWAYS 100% OPACITY)      */}
+      {/* ========================================================== */}
+      <div className="absolute inset-0 overflow-hidden z-10">
+        {floatItems.map(({ member, leftPct, duration, delay, swayX, tiltStart, tiltMid, tiltEnd, borderDelay, scaleStart, scaleMidA, scaleMidB, scalePeak, scaleEnd, sizePreset, zIndex }) => (
+          <div
+            key={member.ticketNo || member.name}
+            className="photo-wall-floater group cursor-pointer"
+            style={{
+              left: `${leftPct}%`,
+              animationDuration: `${duration}s`,
+              animationDelay: `${delay}s`,
+              zIndex,
+              "--sway-x": `${swayX}px`,
+              "--tilt-start": `${tiltStart}deg`,
+              "--tilt-mid": `${tiltMid}deg`,
+              "--tilt-end": `${tiltEnd}deg`,
+              "--scale-start": `${scaleStart}`,
+              "--scale-mid-a": `${scaleMidA}`,
+              "--scale-mid-b": `${scaleMidB}`,
+              "--scale-peak": `${scalePeak}`,
+              "--scale-end": `${scaleEnd}`
+            }}
+            onClick={() => setSpotlightMember(member)}
+            title={`คลิกเพื่อดูรูป ${member.name || ""} ${member.nickname ? `(${member.nickname})` : ""}`}
+          >
+            {/* Colorful cycling glowing border frame */}
+            <div
+              className={`photo-wall-rgb-frame p-[3.5px] sm:p-[4px] rounded-2xl transition-transform duration-300 group-hover:scale-110 ${sizePreset.box}`}
+              style={{ animationDelay: `${borderDelay}s` }}
+            >
+              <div className="rounded-[12px] overflow-hidden bg-slate-950 flex flex-col">
+                <img
+                  src={member.photoUrl}
+                  alt={member.name || "สมาชิก"}
+                  className={`${sizePreset.img} object-cover opacity-100 block`}
+                  loading="eager"
+                  draggable={false}
+                />
+                {config.showCaptions && (
+                  <div className="px-2 py-1.5 bg-slate-950/90 text-center border-t border-white/10">
+                    <div className={`font-bold text-white truncate leading-tight ${sizePreset.text}`}>
+                      {member.nickname ? member.nickname : member.name}
+                    </div>
+                    <div className={`font-mono text-amber-300/90 truncate leading-tight ${sizePreset.sub}`}>
+                      {member.ticketNo || ""}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Magical Falling Snow Overlay */}
+      {config.showSnow && (
+        <canvas
+          ref={snowCanvasRef}
+          className="absolute inset-0 w-full h-full pointer-events-none z-20"
+        />
+      )}
+
+      {/* Empty State when no matching photos exist yet */}
+      {floatItems.length === 0 && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center p-6 pointer-events-none">
+          <div className="max-w-md w-full bg-slate-950/75 backdrop-blur-xl border border-white/15 rounded-3xl p-6 sm:p-8 text-center shadow-2xl pointer-events-auto">
+            <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-pink-500/20 via-purple-500/20 to-cyan-500/20 border border-white/15 flex items-center justify-center">
+              <Camera className="w-8 h-8 text-cyan-300" />
+            </div>
+            <h3 className="text-lg sm:text-xl font-black text-white mb-2">
+              {config.onlyCheckedIn
+                ? "ยังไม่มีรูปสมาชิกที่ลงทะเบียนเข้างาน"
+                : "ยังไม่มีรูปถ่ายสมาชิกในระบบ"}
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed mb-5">
+              เมื่อสมาชิกสแกนบัตรเข้างานและถ่ายรูปในหน้า{" "}
+              <strong className="text-emerald-300">ลงทะเบียนเข้างาน</strong>{" "}
+              ภาพของสมาชิกจะลอยขึ้นมาพร้อมกรอบไฟหลากสีในหน้านี้อัตโนมัติครับ
+            </p>
+            {config.onlyCheckedIn && totalWithPhotoCount > 0 && (
+              <button
+                type="button"
+                onClick={() => updateConfig({ onlyCheckedIn: false })}
+                className="inline-flex items-center space-x-2 px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs sm:text-sm font-bold shadow-lg shadow-indigo-500/30 transition-all cursor-pointer"
+              >
+                <Users className="w-4 h-4" />
+                <span>ดูตัวอย่างรูปทั้งหมดที่มี ({totalWithPhotoCount} รูป)</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================== */}
+      {/* 3. TOP-LEFT TITLE BADGE (Event Name)                       */}
+      {/* ========================================================== */}
+      <div className="absolute top-3 left-3 sm:top-5 sm:left-5 z-30 pointer-events-none">
+        <div className="bg-slate-950/65 backdrop-blur-md border border-white/15 rounded-2xl px-3.5 py-2 sm:px-4 sm:py-2.5 shadow-xl flex items-center space-x-2.5">
+          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-fuchsia-500 via-amber-400 to-cyan-400 p-[2px] shrink-0">
+            <div className="w-full h-full rounded-[10px] bg-slate-950 flex items-center justify-center">
+              <Sparkles className="w-4 h-4 text-amber-300" />
+            </div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs sm:text-sm font-black text-white tracking-tight truncate max-w-[180px] sm:max-w-[260px]">
+              {eventConfig?.eventTitle || "งานสังสรรค์ปีใหม่ SME FAN 2026"}
+            </div>
+            <div className="text-[10px] sm:text-[11px] text-emerald-300 font-semibold flex items-center space-x-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span>ภาพสมาชิกเข้างาน • แสดง {floatItems.length} รูป</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ========================================================== */}
+      {/* 4. TOP-RIGHT LIVE SUMMARY HUD ("สรุปด้านมุมขวา")            */}
+      {/* ========================================================== */}
+      {config.showStatsHud && (
+        <div className="absolute top-3 right-3 sm:top-5 sm:right-5 z-30 pointer-events-none">
+          <div className="bg-slate-950/70 backdrop-blur-xl border border-white/15 rounded-2xl p-3 sm:p-4 shadow-2xl min-w-[175px] sm:min-w-[225px] space-y-2.5">
+            <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
+              <span className="text-[10px] sm:text-[11px] font-extrabold text-amber-300 tracking-wide uppercase">
+                สรุปสดหน้างาน
+              </span>
+              <span className="text-[10px] font-mono font-bold text-emerald-300 bg-emerald-500/15 px-1.5 py-0.5 rounded-md border border-emerald-500/30">
+                {checkInPct}%
+              </span>
+            </div>
+
+            {/* Checked-in */}
+            <div className="flex items-center justify-between text-xs sm:text-sm">
+              <span className="flex items-center space-x-1.5 text-slate-300">
+                <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400" />
+                <span>เข้างาน</span>
+              </span>
+              <span className="font-mono font-black text-emerald-300">
+                {checkedInCount}
+                <span className="text-slate-400 font-semibold text-[11px]">/{totalCount}</span>
+              </span>
+            </div>
+
+            {/* Progress bar */}
+            <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden -mt-1">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 transition-all duration-500"
+                style={{ width: `${Math.min(100, Math.max(0, checkInPct))}%` }}
+              />
+            </div>
+
+            {/* Gifts */}
+            <div className="flex items-center justify-between text-xs sm:text-sm">
+              <span className="flex items-center space-x-1.5 text-slate-300">
+                <Gift className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" />
+                <span>ของขวัญ</span>
+              </span>
+              <span className="font-mono font-black text-amber-300">
+                {giftCount} <span className="text-[10px] text-amber-200/80 font-normal">ชิ้น</span>
+              </span>
+            </div>
+
+            {/* Seats */}
+            <div className="flex items-center justify-between text-xs sm:text-sm">
+              <span className="flex items-center space-x-1.5 text-slate-300">
+                <Armchair className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-400" />
+                <span>ที่นั่ง/โต๊ะ</span>
+              </span>
+              <span className="font-mono font-black text-sky-300">
+                {seatingStats.bookedCount}
+                <span className="text-slate-400 font-semibold text-[11px]">/{seatingStats.openCapacity}</span>
+              </span>
+            </div>
+
+            {/* Shirts */}
+            <div className="flex items-center justify-between text-xs sm:text-sm">
+              <span className="flex items-center space-x-1.5 text-slate-300">
+                <Shirt className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-teal-400" />
+                <span>รับเสื้อ</span>
+              </span>
+              <span className="font-mono font-black text-teal-300">
+                {shirtReceivedCount}
+                <span className="text-slate-400 font-semibold text-[11px]">/{shirtTotalCount}</span>
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================== */}
+      {/* 5. BOTTOM-LEFT CONTROLS & FULLSCREEN TOOLBAR               */}
+      {/* ========================================================== */}
+      <div className="absolute bottom-3 left-3 sm:bottom-5 sm:left-5 z-30 flex flex-col items-start space-y-2 max-w-[calc(100vw-24px)] sm:max-w-sm">
+        {/* Expanded Settings Panel */}
+        {isControlsOpen && (
+          <div className="w-full bg-slate-950/85 backdrop-blur-xl border border-white/15 rounded-2xl p-3.5 sm:p-4 shadow-2xl space-y-3 text-white">
+            <div className="flex items-center justify-between border-b border-white/10 pb-2">
+              <div className="flex items-center space-x-2">
+                <SlidersHorizontal className="w-4 h-4 text-cyan-400" />
+                <span className="text-xs sm:text-sm font-black">ตั้งค่าหน้าภาพสมาชิก</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsControlsOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                title="ซ่อนแถบตั้งค่า"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Background Upload */}
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-bold text-slate-300 flex items-center space-x-1.5">
+                <ImageIcon className="w-3.5 h-3.5 text-fuchsia-400" />
+                <span>รูปฉากหลัง (เต็มจอ)</span>
+              </label>
+              <div className="flex items-center space-x-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleBackgroundFileChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isUploadingBg}
+                  className="flex-1 flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 hover:from-fuchsia-500 hover:to-indigo-500 text-white text-xs font-bold shadow-md transition-all disabled:opacity-60 cursor-pointer"
+                >
+                  {isUploadingBg ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>กำลังอัปโหลด...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{config.bgImageUrl ? "เปลี่ยนรูปฉากหลัง" : "อัปโหลดรูปฉากหลัง"}</span>
+                    </>
+                  )}
+                </button>
+                {config.bgImageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => updateConfig({ bgImageUrl: "" })}
+                    className="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-rose-500/30 border border-white/10 text-slate-200 hover:text-rose-200 text-xs font-bold transition-all cursor-pointer"
+                    title="กลับไปใช้ฉากหลังเริ่มต้น"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              {uploadError && (
+                <p className="text-[11px] text-rose-300">{uploadError}</p>
+              )}
+            </div>
+
+            {/* Background Opacity Slider (ภาพคนยังเข้ม 100% เสมอ) */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-bold text-slate-300">ความเข้มฉากหลัง (ภาพคน 100%)</span>
+                <span className="font-mono font-black text-amber-300">{config.bgOpacity}%</span>
+              </div>
+              <input
+                type="range"
+                min={10}
+                max={100}
+                step={5}
+                value={config.bgOpacity}
+                onChange={(e) => updateConfig({ bgOpacity: Number(e.target.value) })}
+                className="w-full accent-amber-400 cursor-pointer"
+              />
+            </div>
+
+            {/* Photo Size & Speed */}
+            <div className="space-y-2">
+              <div className="space-y-1">
+                <span className="text-[11px] font-bold text-slate-300">ขนาดรูป</span>
+                <div className="flex rounded-xl bg-white/5 p-0.5 border border-white/10">
+                  {[
+                    { id: "auto", label: "อัตโนมัติ" },
+                    { id: "sm", label: "เล็ก" },
+                    { id: "md", label: "กลาง" },
+                    { id: "lg", label: "ใหญ่" }
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => updateConfig({ photoSize: opt.id })}
+                      className={`flex-1 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        config.photoSize === opt.id
+                          ? "bg-cyan-500 text-slate-950 shadow-sm"
+                          : "text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <span className="text-[11px] font-bold text-slate-300">ความเร็วลอย</span>
+                <div className="flex rounded-xl bg-white/5 p-0.5 border border-white/10">
+                  {[
+                    { id: "slow", label: "ช้า" },
+                    { id: "medium", label: "ปกติ" },
+                    { id: "fast", label: "เร็ว" }
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => updateConfig({ speed: opt.id })}
+                      className={`flex-1 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        config.speed === opt.id
+                          ? "bg-emerald-500 text-slate-950 shadow-sm"
+                          : "text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Toggles */}
+            <div className="grid grid-cols-2 gap-1.5 text-[11px] font-bold pt-0.5">
+              <button
+                type="button"
+                onClick={() => updateConfig({ showSnow: !config.showSnow })}
+                className={`flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-xl border transition-all cursor-pointer ${
+                  config.showSnow
+                    ? "bg-cyan-500/20 border-cyan-400/50 text-cyan-200"
+                    : "bg-white/5 border-white/10 text-slate-300"
+                }`}
+              >
+                <Snowflake className="w-3.5 h-3.5" />
+                <span>{config.showSnow ? "หิมะตก: เปิด" : "หิมะตก: ปิด"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !config.playChime;
+                  updateConfig({ playChime: next });
+                  if (next) playBellChime(false);
+                }}
+                className={`flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-xl border transition-all cursor-pointer ${
+                  config.playChime
+                    ? "bg-amber-500/20 border-amber-400/50 text-amber-200"
+                    : "bg-white/5 border-white/10 text-slate-300"
+                }`}
+              >
+                {config.playChime ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
+                <span>{config.playChime ? "เสียงกริ่ง: เปิด" : "เสียงกริ่ง: ปิด"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => updateConfig({ onlyCheckedIn: !config.onlyCheckedIn })}
+                className={`flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-xl border transition-all cursor-pointer ${
+                  config.onlyCheckedIn
+                    ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-200"
+                    : "bg-white/5 border-white/10 text-slate-300"
+                }`}
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>{config.onlyCheckedIn ? "เฉพาะเข้างาน" : "ทุกคนที่มีรูป"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => updateConfig({ showCaptions: !config.showCaptions })}
+                className={`flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-xl border transition-all cursor-pointer ${
+                  config.showCaptions
+                    ? "bg-amber-500/20 border-amber-400/50 text-amber-200"
+                    : "bg-white/5 border-white/10 text-slate-300"
+                }`}
+              >
+                {config.showCaptions ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                <span>ชื่อบนกรอบรูป</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => updateConfig({ showStatsHud: !config.showStatsHud })}
+                className={`flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-xl border transition-all cursor-pointer ${
+                  config.showStatsHud
+                    ? "bg-sky-500/20 border-sky-400/50 text-sky-200"
+                    : "bg-white/5 border-white/10 text-slate-300"
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>สรุปมุมขวา</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => updateConfig({ showEdgeLights: !config.showEdgeLights })}
+                className={`flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-xl border transition-all cursor-pointer ${
+                  config.showEdgeLights
+                    ? "bg-fuchsia-500/20 border-fuchsia-400/50 text-fuchsia-200"
+                    : "bg-white/5 border-white/10 text-slate-300"
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>ขอบไฟสลับสี</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Compact Action Pill Row (Always accessible) */}
+        <div className="flex items-center space-x-2">
+          <button
+            type="button"
+            onClick={() => setIsControlsOpen((prev) => !prev)}
+            className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-slate-950/75 hover:bg-slate-900 backdrop-blur-md border border-white/20 text-white text-xs font-bold shadow-xl transition-all cursor-pointer"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400" />
+            <span>{isControlsOpen ? "ซ่อนตั้งค่า" : "ตั้งค่าฉากหลัง"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-xs font-black shadow-xl shadow-cyan-500/25 transition-all cursor-pointer"
+            title={isFullscreen ? "ออกจากโหมดเต็มจอ" : "ขยายเต็มหน้าจอ"}
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span>ออกจากเต็มจอ</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>ขยายเต็มจอ</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* ========================================================== */}
+      {/* 6. SPOTLIGHT MODAL WHEN CLICKING A FLOATING PHOTO          */}
+      {/* ========================================================== */}
+      {spotlightMember && (
+        <div
+          className="absolute inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setSpotlightMember(null)}
+        >
+          <div
+            className="photo-wall-rgb-frame p-[5px] rounded-3xl max-w-sm w-full shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-slate-950 rounded-[19px] overflow-hidden">
+              <div className="relative">
+                <img
+                  src={spotlightMember.photoUrl}
+                  alt={spotlightMember.name || "สมาชิก"}
+                  className="w-full aspect-square object-cover opacity-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => setSpotlightMember(null)}
+                  className="absolute top-3 right-3 p-2 rounded-full bg-slate-950/70 hover:bg-slate-900 text-white border border-white/20 cursor-pointer"
+                  title="ปิด"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-4 text-center space-y-1">
+                <div className="text-lg font-black text-white">
+                  {spotlightMember.name}
+                  {spotlightMember.nickname ? ` (${spotlightMember.nickname})` : ""}
+                </div>
+                <div className="flex items-center justify-center space-x-2 text-xs">
+                  <span className="font-mono font-bold text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-md border border-amber-500/30">
+                    {spotlightMember.ticketNo}
+                  </span>
+                  {spotlightMember.club && (
+                    <span className="text-slate-300 font-semibold">{spotlightMember.club}</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
