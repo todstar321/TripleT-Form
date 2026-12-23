@@ -914,51 +914,6 @@ export default function MemberScreensaverWall({
         />
       )}
 
-      {/* Empty State when no matching photos exist yet */}
-      {floatItems.length === 0 && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center p-6 pointer-events-none">
-          <div className="max-w-md w-full bg-slate-950/75 backdrop-blur-xl border border-white/15 rounded-3xl p-6 sm:p-8 text-center shadow-2xl pointer-events-auto">
-            <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-pink-500/20 via-purple-500/20 to-cyan-500/20 border border-white/15 flex items-center justify-center">
-              <Camera className="w-8 h-8 text-cyan-300" />
-            </div>
-            <h3 className="text-lg sm:text-xl font-black text-white mb-2">
-              {config.onlyCheckedIn
-                ? "ยังไม่มีรูปสมาชิกที่ลงทะเบียนเข้างาน"
-                : "ยังไม่มีรูปถ่ายสมาชิกในระบบ"}
-            </h3>
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed mb-5">
-              เมื่อสมาชิกสแกนบัตรเข้างานและถ่ายรูปในหน้า{" "}
-              <strong className="text-emerald-300">ลงทะเบียนเข้างาน</strong>{" "}
-              ภาพของสมาชิกจะลอยขึ้นมาพร้อมกรอบไฟหลากสีในหน้านี้อัตโนมัติครับ
-            </p>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => handleToggleDemoMode(true)}
-                className="inline-flex items-center justify-center space-x-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-500 via-pink-500 to-cyan-500 hover:brightness-110 text-white text-xs sm:text-sm font-black shadow-lg shadow-fuchsia-500/30 transition-all cursor-pointer w-full sm:w-auto"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                <span>เปิดโหมดทดสอบ (ดูตัวอย่าง 12 คน)</span>
-              </button>
-
-              {config.onlyCheckedIn && totalWithPhotoCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => updateConfig({ onlyCheckedIn: false })}
-                  className="inline-flex items-center justify-center space-x-2 px-4 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs sm:text-sm font-bold shadow-lg shadow-indigo-500/30 transition-all cursor-pointer w-full sm:w-auto"
-                >
-                  <Users className="w-4 h-4" />
-                  <span>ดูรูปที่มีอยู่ ({totalWithPhotoCount} รูป)</span>
-                </button>
-              )}
-            </div>
-            <p className="mt-3 text-[11px] text-slate-400">
-              * โหมดทดสอบใช้ภาพจำลองเท่านั้น ไม่กระทบข้อมูลลงทะเบียนจริง
-            </p>
-          </div>
-        </div>
-      )}
-
       {/* ========================================================== */}
       {/* 3. TOP-LEFT TITLE BADGE (Event Name)                       */}
       {/* ========================================================== */}
