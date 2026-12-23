@@ -22,11 +22,33 @@ import {
   Bell,
   BellOff,
   Play,
-  Plus
+  Plus,
+  Square,
+  Circle,
+  Shapes,
+  Music
 } from "lucide-react";
 import { uploadToCloudinary } from "../utils/cloudinary";
 
 const PHOTO_WALL_STORAGE_KEY = "sme_fan_photo_wall_config_v1";
+const DEFAULT_ARRIVAL_YOUTUBE_URL = "https://youtu.be/3ZztMvjubZc";
+
+function extractYouTubeId(url = "") {
+  if (!url || typeof url !== "string") return "";
+  const trimmed = url.trim();
+  const patterns = [
+    /(?:youtu\.be\/)([a-zA-Z0-9_-]{11})/,
+    /(?:youtube\.com\/watch\?v=)([a-zA-Z0-9_-]{11})/,
+    /(?:youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})/,
+    /(?:youtube\.com\/shorts\/)([a-zA-Z0-9_-]{11})/
+  ];
+  for (const p of patterns) {
+    const m = trimmed.match(p);
+    if (m && m[1]) return m[1];
+  }
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+  return "";
+}
 
 // Generate clean, festive SVG portrait avatars as data URLs (100% offline-safe, zero broken links)
 function makeDemoAvatarDataUrl(initials, bgFrom, bgTo, accent = "#ffffff") {
@@ -80,12 +102,14 @@ const DEFAULT_CONFIG = {
   bgImageUrl: "",
   bgOpacity: 75, // default 75% intensity as requested
   photoSize: "auto", // "auto" | "sm" | "md" | "lg"
+  photoShape: "mixed", // "square" | "circle" | "mixed"
   speed: "medium", // "slow" | "medium" | "fast"
   showCaptions: true,
   showStatsHud: true,
   showEdgeLights: true,
   showSnow: true,
   playChime: true,
+  arrivalSoundUrl: DEFAULT_ARRIVAL_YOUTUBE_URL,
   onlyCheckedIn: true
 };
 
@@ -209,6 +233,10 @@ export default function MemberScreensaverWall({
   const fileInputRef = useRef(null);
   const snowCanvasRef = useRef(null);
   const prevPhotoCountRef = useRef(null);
+  const ytPlayerRef = useRef(null);
+  const ytContainerIdRef = useRef(`yt-arrival-sound-${Math.random().toString(36).slice(2, 9)}`);
+  const ytReadyRef = useRef(false);
+  const ytFailedRef = useRef(false);
 
   // Load persisted config (eventConfig -> localStorage -> defaults)
   const [config, setConfig] = useState(() => {
@@ -407,6 +435,14 @@ export default function MemberScreensaverWall({
       // Larger photos slightly higher z-index for natural depth layering
       const zIndex = 10 + (tier === "lg" ? 8 : tier === "md" ? 4 : 0) + (idx % 6);
 
+      // Frame shape: square | circle | mixed
+      const isCircle =
+        config.photoShape === "circle"
+          ? true
+          : config.photoShape === "square"
+            ? false
+            : (seed % 2 === 0);
+
       return {
         member,
         leftPct,
@@ -423,12 +459,106 @@ export default function MemberScreensaverWall({
         scalePeak,
         scaleEnd,
         sizePreset,
+        isCircle,
         zIndex
       };
     });
-  }, [displayedMembers, config.speed, config.photoSize]);
+  }, [displayedMembers, config.speed, config.photoSize, config.photoShape]);
 
-  // Play magical entry bell chime when entering this tab, and softer arrival chime on new member photo
+  // YouTube IFrame Player API setup for custom arrival sound (default: https://youtu.be/3ZztMvjubZc)
+  const arrivalVideoId = useMemo(
+    () => extractYouTubeId(config.arrivalSoundUrl || ""),
+    [config.arrivalSoundUrl]
+  );
+
+  useEffect(() => {
+    ytReadyRef.current = false;
+    ytFailedRef.current = false;
+    if (!arrivalVideoId) return;
+
+    let isCancelled = false;
+
+    const createPlayer = () => {
+      if (isCancelled || !window.YT || !window.YT.Player) return;
+      if (ytPlayerRef.current && typeof ytPlayerRef.current.destroy === "function") {
+        try {
+          ytPlayerRef.current.destroy();
+        } catch (e) {}
+      }
+      try {
+        ytPlayerRef.current = new window.YT.Player(ytContainerIdRef.current, {
+          height: "1",
+          width: "1",
+          videoId: arrivalVideoId,
+          playerVars: {
+            autoplay: 0,
+            controls: 0,
+            disablekb: 1,
+            fs: 0,
+            modestbranding: 1,
+            playsinline: 1,
+            rel: 0
+          },
+          events: {
+            onReady: (ev) => {
+              ytReadyRef.current = true;
+              try {
+                ev.target.setVolume(100);
+              } catch (e) {}
+            },
+            onError: () => {
+              ytFailedRef.current = true;
+            }
+          }
+        });
+      } catch (e) {
+        ytFailedRef.current = true;
+      }
+    };
+
+    if (window.YT && window.YT.Player) {
+      createPlayer();
+    } else {
+      const existingScript = document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
+      if (!existingScript) {
+        const tag = document.createElement("script");
+        tag.src = "https://www.youtube.com/iframe_api";
+        document.body.appendChild(tag);
+      }
+      const prevCallback = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => {
+        if (typeof prevCallback === "function") prevCallback();
+        createPlayer();
+      };
+    }
+
+    return () => {
+      isCancelled = true;
+      if (ytPlayerRef.current && typeof ytPlayerRef.current.destroy === "function") {
+        try {
+          ytPlayerRef.current.destroy();
+        } catch (e) {}
+        ytPlayerRef.current = null;
+      }
+    };
+  }, [arrivalVideoId]);
+
+  const playArrivalSound = () => {
+    if (arrivalVideoId && ytPlayerRef.current && ytReadyRef.current && !ytFailedRef.current) {
+      try {
+        ytPlayerRef.current.unMute();
+        ytPlayerRef.current.setVolume(100);
+        ytPlayerRef.current.seekTo(0, true);
+        ytPlayerRef.current.playVideo();
+        return;
+      } catch (e) {
+        // Fall through to Web Audio chime
+      }
+    }
+    playBellChime(true);
+  };
+
+  // Play magical entry bell chime when entering this tab, and YouTube arrival sound when a new member checks in
   useEffect(() => {
     if (config.playChime) {
       playBellChime(false);
@@ -439,9 +569,10 @@ export default function MemberScreensaverWall({
   useEffect(() => {
     const currentCount = displayedMembers.length;
     if (prevPhotoCountRef.current !== null && currentCount > prevPhotoCountRef.current && config.playChime) {
-      playBellChime(true);
+      playArrivalSound();
     }
     prevPhotoCountRef.current = currentCount;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayedMembers.length, config.playChime]);
 
   // Smooth 60fps falling snow canvas effect
@@ -594,11 +725,16 @@ export default function MemberScreensaverWall({
         </>
       )}
 
+      {/* Hidden YouTube Player for custom arrival sound */}
+      <div className="fixed -left-[9999px] -top-[9999px] w-[1px] h-[1px] overflow-hidden opacity-0 pointer-events-none" aria-hidden="true">
+        <div id={ytContainerIdRef.current} />
+      </div>
+
       {/* ========================================================== */}
       {/* 2. FLOATING MEMBER PHOTOS LAYER (ALWAYS 100% OPACITY)      */}
       {/* ========================================================== */}
       <div className="absolute inset-0 overflow-hidden z-10">
-        {floatItems.map(({ member, leftPct, duration, delay, swayX, tiltStart, tiltMid, tiltEnd, borderDelay, scaleStart, scaleMidA, scaleMidB, scalePeak, scaleEnd, sizePreset, zIndex }) => (
+        {floatItems.map(({ member, leftPct, duration, delay, swayX, tiltStart, tiltMid, tiltEnd, borderDelay, scaleStart, scaleMidA, scaleMidB, scalePeak, scaleEnd, sizePreset, isCircle, zIndex }) => (
           <div
             key={member.ticketNo || member.name}
             className="photo-wall-floater group cursor-pointer"
@@ -617,34 +753,60 @@ export default function MemberScreensaverWall({
               "--scale-peak": `${scalePeak}`,
               "--scale-end": `${scaleEnd}`
             }}
-            onClick={() => setSpotlightMember(member)}
+            onClick={() => setSpotlightMember({ ...member, isCircle })}
             title={`คลิกเพื่อดูรูป ${member.name || ""} ${member.nickname ? `(${member.nickname})` : ""}`}
           >
-            {/* Colorful cycling glowing border frame */}
-            <div
-              className={`photo-wall-rgb-frame p-[3.5px] sm:p-[4px] rounded-2xl transition-transform duration-300 group-hover:scale-110 ${sizePreset.box}`}
-              style={{ animationDelay: `${borderDelay}s` }}
-            >
-              <div className="rounded-[12px] overflow-hidden bg-slate-950 flex flex-col">
-                <img
-                  src={member.photoUrl}
-                  alt={member.name || "สมาชิก"}
-                  className={`${sizePreset.img} object-cover opacity-100 block`}
-                  loading="eager"
-                  draggable={false}
-                />
+            {isCircle ? (
+              <div className="flex flex-col items-center transition-transform duration-300 group-hover:scale-110">
+                <div
+                  className={`photo-wall-rgb-frame p-[4px] sm:p-[4.5px] rounded-full ${sizePreset.box}`}
+                  style={{ animationDelay: `${borderDelay}s` }}
+                >
+                  <div className="rounded-full overflow-hidden bg-slate-950 aspect-square">
+                    <img
+                      src={member.photoUrl}
+                      alt={member.name || "สมาชิก"}
+                      className="w-full h-full object-cover opacity-100 block"
+                      loading="eager"
+                      draggable={false}
+                    />
+                  </div>
+                </div>
                 {config.showCaptions && (
-                  <div className="px-2 py-1.5 bg-slate-950/90 text-center border-t border-white/10">
+                  <div className="mt-1.5 px-2.5 py-0.5 rounded-full bg-slate-950/90 border border-white/15 shadow-lg text-center max-w-[160px]">
                     <div className={`font-bold text-white truncate leading-tight ${sizePreset.text}`}>
                       {member.nickname ? member.nickname : member.name}
-                    </div>
-                    <div className={`font-mono text-amber-300/90 truncate leading-tight ${sizePreset.sub}`}>
-                      {member.ticketNo || ""}
                     </div>
                   </div>
                 )}
               </div>
-            </div>
+            ) : (
+              /* Colorful cycling glowing square/card border frame */
+              <div
+                className={`photo-wall-rgb-frame p-[3.5px] sm:p-[4px] rounded-2xl transition-transform duration-300 group-hover:scale-110 ${sizePreset.box}`}
+                style={{ animationDelay: `${borderDelay}s` }}
+              >
+                <div className="rounded-[12px] overflow-hidden bg-slate-950 flex flex-col">
+                  <img
+                    src={member.photoUrl}
+                    alt={member.name || "สมาชิก"}
+                    className={`${sizePreset.img} object-cover opacity-100 block`}
+                    loading="eager"
+                    draggable={false}
+                  />
+                  {config.showCaptions && (
+                    <div className="px-2 py-1.5 bg-slate-950/90 text-center border-t border-white/10">
+                      <div className={`font-bold text-white truncate leading-tight ${sizePreset.text}`}>
+                        {member.nickname ? member.nickname : member.name}
+                      </div>
+                      <div className={`font-mono text-amber-300/90 truncate leading-tight ${sizePreset.sub}`}>
+                        {member.ticketNo || ""}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -889,8 +1051,33 @@ export default function MemberScreensaverWall({
               />
             </div>
 
-            {/* Photo Size & Speed */}
+            {/* Photo Shape, Size & Speed */}
             <div className="space-y-2">
+              <div className="space-y-1">
+                <span className="text-[11px] font-bold text-slate-300">ทรงกรอบรูป</span>
+                <div className="flex rounded-xl bg-white/5 p-0.5 border border-white/10 gap-0.5">
+                  {[
+                    { id: "square", label: "สี่เหลี่ยม", Icon: Square },
+                    { id: "circle", label: "วงกลม", Icon: Circle },
+                    { id: "mixed", label: "คละกัน", Icon: Shapes }
+                  ].map(({ id, label, Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => updateConfig({ photoShape: id })}
+                      className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center justify-center space-x-1 ${
+                        config.photoShape === id
+                          ? "bg-fuchsia-500 text-white shadow-sm"
+                          : "text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      <Icon className="w-3 h-3" />
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="space-y-1">
                 <span className="text-[11px] font-bold text-slate-300">ขนาดรูป</span>
                 <div className="flex rounded-xl bg-white/5 p-0.5 border border-white/10">
@@ -938,6 +1125,30 @@ export default function MemberScreensaverWall({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Arrival Sound YouTube URL */}
+              <div className="space-y-1 pt-0.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-slate-300 flex items-center space-x-1">
+                    <Music className="w-3 h-3 text-amber-400" />
+                    <span>เสียงเมื่อคนเข้างาน (YouTube)</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={playArrivalSound}
+                    className="text-[10px] font-bold text-amber-300 hover:text-amber-200 underline cursor-pointer"
+                  >
+                    ลองฟัง
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={config.arrivalSoundUrl || ""}
+                  onChange={(e) => updateConfig({ arrivalSoundUrl: e.target.value })}
+                  placeholder="https://youtu.be/..."
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/15 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                />
               </div>
             </div>
 
@@ -1103,27 +1314,24 @@ export default function MemberScreensaverWall({
           className="absolute inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4"
           onClick={() => setSpotlightMember(null)}
         >
-          <div
-            className="photo-wall-rgb-frame p-[5px] rounded-3xl max-w-sm w-full shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="bg-slate-950 rounded-[19px] overflow-hidden">
-              <div className="relative">
+          {spotlightMember.isCircle ? (
+            <div className="flex flex-col items-center space-y-3" onClick={(e) => e.stopPropagation()}>
+              <div className="relative photo-wall-rgb-frame p-[6px] rounded-full w-72 h-72 sm:w-80 sm:h-80 shadow-2xl">
                 <img
                   src={spotlightMember.photoUrl}
                   alt={spotlightMember.name || "สมาชิก"}
-                  className="w-full aspect-square object-cover opacity-100"
+                  className="w-full h-full rounded-full object-cover opacity-100 bg-slate-950"
                 />
                 <button
                   type="button"
                   onClick={() => setSpotlightMember(null)}
-                  className="absolute top-3 right-3 p-2 rounded-full bg-slate-950/70 hover:bg-slate-900 text-white border border-white/20 cursor-pointer"
+                  className="absolute top-2 right-2 p-2 rounded-full bg-slate-950/80 hover:bg-slate-900 text-white border border-white/25 cursor-pointer"
                   title="ปิด"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="p-4 text-center space-y-1">
+              <div className="bg-slate-950/85 backdrop-blur-md border border-white/15 rounded-2xl px-5 py-3 text-center space-y-1 shadow-xl">
                 <div className="text-lg font-black text-white">
                   {spotlightMember.name}
                   {spotlightMember.nickname ? ` (${spotlightMember.nickname})` : ""}
@@ -1138,7 +1346,44 @@ export default function MemberScreensaverWall({
                 </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div
+              className="photo-wall-rgb-frame p-[5px] rounded-3xl max-w-sm w-full shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="bg-slate-950 rounded-[19px] overflow-hidden">
+                <div className="relative">
+                  <img
+                    src={spotlightMember.photoUrl}
+                    alt={spotlightMember.name || "สมาชิก"}
+                    className="w-full aspect-square object-cover opacity-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSpotlightMember(null)}
+                    className="absolute top-3 right-3 p-2 rounded-full bg-slate-950/70 hover:bg-slate-900 text-white border border-white/20 cursor-pointer"
+                    title="ปิด"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="p-4 text-center space-y-1">
+                  <div className="text-lg font-black text-white">
+                    {spotlightMember.name}
+                    {spotlightMember.nickname ? ` (${spotlightMember.nickname})` : ""}
+                  </div>
+                  <div className="flex items-center justify-center space-x-2 text-xs">
+                    <span className="font-mono font-bold text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-md border border-amber-500/30">
+                      {spotlightMember.ticketNo}
+                    </span>
+                    {spotlightMember.club && (
+                      <span className="text-slate-300 font-semibold">{spotlightMember.club}</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
