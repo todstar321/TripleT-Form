@@ -116,6 +116,22 @@ function getPastelBadgeTheme(member, fallbackSeed = 0) {
   return PASTEL_BADGE_THEMES[seed % PASTEL_BADGE_THEMES.length];
 }
 
+// Format member display label:
+// - สงสพัท / SME FAN members -> "FAN <ชื่อเล่น>" (e.g. "FAN ผอ.โต๊ด")
+// - Honored guests (โรตารี่ / อื่นๆ) -> "คุณ <ชื่อเล่น>" (e.g. "คุณ แอ๋ว")
+function formatMemberDisplayName(member) {
+  if (!member) return "";
+  const rawNick = (member.nickname || "").trim();
+  const rawName = (member.name || "").trim();
+  const base = rawNick || rawName;
+  if (!base) return "";
+  const isFanMember = (member.club || "").includes("สงสพัท");
+  if (isFanMember) {
+    return base.toUpperCase().startsWith("FAN") ? base : `FAN ${base}`;
+  }
+  return base.startsWith("คุณ") ? base : `คุณ ${base}`;
+}
+
 const DEFAULT_CONFIG = {
   bgImageUrl: "",
   bgOpacity: 75, // default 75% intensity as requested
@@ -904,7 +920,7 @@ export default function MemberScreensaverWall({
                       className={`font-extrabold truncate leading-tight ${sizePreset.text}`}
                       style={{ color: badgeTheme.text }}
                     >
-                      {member.nickname ? member.nickname : member.name}
+                      {formatMemberDisplayName(member)}
                     </div>
                   </div>
                 )}
@@ -935,7 +951,7 @@ export default function MemberScreensaverWall({
                         className={`font-extrabold truncate leading-tight ${sizePreset.text}`}
                         style={{ color: badgeTheme.text }}
                       >
-                        {member.nickname ? member.nickname : member.name}
+                        {formatMemberDisplayName(member)}
                       </div>
                       <div
                         className={`font-mono font-bold truncate leading-tight ${sizePreset.sub}`}
@@ -1529,10 +1545,16 @@ export default function MemberScreensaverWall({
                     className="text-lg sm:text-2xl font-black leading-tight"
                     style={{ color: arrivalBadge.text }}
                   >
-                    {activeArrival.member.nickname
-                      ? `${activeArrival.member.nickname} (${activeArrival.member.name})`
-                      : activeArrival.member.name}
+                    {formatMemberDisplayName(activeArrival.member)}
                   </div>
+                  {activeArrival.member.name && activeArrival.member.nickname && (
+                    <div
+                      className="text-xs sm:text-sm font-bold opacity-80 leading-tight mt-0.5"
+                      style={{ color: arrivalBadge.text }}
+                    >
+                      {activeArrival.member.name}
+                    </div>
+                  )}
                   <div className="mt-1 flex items-center justify-center space-x-2 text-xs">
                     <span
                       className="font-mono font-extrabold px-2.5 py-0.5 rounded-md bg-white/70 border"
@@ -1585,9 +1607,13 @@ export default function MemberScreensaverWall({
                   style={{ background: sBadge.bg, borderColor: sBadge.border }}
                 >
                   <div className="text-lg font-black" style={{ color: sBadge.text }}>
-                    {spotlightMember.name}
-                    {spotlightMember.nickname ? ` (${spotlightMember.nickname})` : ""}
+                    {formatMemberDisplayName(spotlightMember)}
                   </div>
+                  {spotlightMember.name && spotlightMember.nickname && (
+                    <div className="text-xs font-bold opacity-80" style={{ color: sBadge.text }}>
+                      {spotlightMember.name}
+                    </div>
+                  )}
                   <div className="flex items-center justify-center space-x-2 text-xs">
                     <span
                       className="font-mono font-extrabold px-2 py-0.5 rounded-md bg-white/70 border"
