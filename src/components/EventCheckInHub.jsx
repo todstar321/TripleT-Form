@@ -2710,7 +2710,7 @@ export default function EventCheckInHub({
                                 title="คลิกเพื่อดูรูปถ่ายรับเสื้อขนาดใหญ่"
                               >
                                 <img
-                                  src={r.shirtPhoto}
+                                  src={optimizeCloudinaryUrl(r.shirtPhoto, { width: 120, crop: "limit", quality: "auto:eco" })}
                                   alt={r.name}
                                   className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover border-2 border-teal-500 shadow-sm mx-auto group-hover:border-teal-600"
                                 />
@@ -3443,7 +3443,7 @@ export default function EventCheckInHub({
                         {team.members?.map(m => (
                           <div key={m.ticketNo} className="flex items-center space-x-2 p-1.5 rounded-xl bg-slate-950/70 border border-white/5 text-xs">
                             {m.photoUrl ? (
-                              <img src={m.photoUrl} alt={m.name} className="w-6 h-6 rounded-lg object-cover" />
+                              <img src={optimizeCloudinaryUrl(m.photoUrl, { width: 100, crop: "limit", quality: "auto:eco" })} alt={m.name} loading="lazy" className="w-6 h-6 rounded-lg object-cover" />
                             ) : (
                               <div className="w-6 h-6 rounded-lg bg-slate-800 flex items-center justify-center text-[10px] text-slate-400">
                                 👤
@@ -3823,7 +3823,7 @@ export default function EventCheckInHub({
                               >
                                 {m.photoUrl && (
                                   <img
-                                    src={m.photoUrl}
+                                    src={optimizeCloudinaryUrl(m.photoUrl, { width: 100, crop: "limit", quality: "auto:eco" })}
                                     alt={m.name}
                                     className="w-5 h-5 rounded-full object-cover"
                                   />
@@ -3845,7 +3845,7 @@ export default function EventCheckInHub({
                         )}
                         {displayedCandidate.photoUrl && !isSpinning && (
                           <img
-                            src={displayedCandidate.photoUrl}
+                            src={optimizeCloudinaryUrl(displayedCandidate.photoUrl, { width: 256, crop: "limit", quality: "auto:good" })}
                             alt={displayedCandidate.name}
                             className="w-20 h-20 rounded-full object-cover ring-4 ring-amber-400/70 shadow-xl mb-1"
                           />
@@ -4325,7 +4325,7 @@ export default function EventCheckInHub({
                               </div>
                             </div>
                             {item.photoUrl && (
-                              <img src={item.photoUrl} alt={item.name} className="w-7 h-7 rounded-full object-cover ring-1 ring-sky-400/50 shrink-0 ml-2" />
+                              <img src={optimizeCloudinaryUrl(item.photoUrl, { width: 120, crop: "limit", quality: "auto:eco" })} alt={item.name} loading="lazy" className="w-7 h-7 rounded-full object-cover ring-1 ring-sky-400/50 shrink-0 ml-2" />
                             )}
                           </>
                         )}
@@ -6093,7 +6093,7 @@ export default function EventCheckInHub({
 
                 {attendee.photoUrl && (
                   <img
-                    src={attendee.photoUrl}
+                    src={optimizeCloudinaryUrl(attendee.photoUrl, { width: 200, crop: "limit", quality: "auto:good" })}
                     alt={attendee.name}
                     className="w-16 h-16 rounded-full object-cover ring-4 ring-emerald-400 mx-auto shadow-lg"
                   />

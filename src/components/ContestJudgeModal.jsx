@@ -1,3 +1,4 @@
+import { optimizeCloudinaryUrl } from "../utils/cloudinary";
 import React, { useState, useEffect } from 'react';
 import { 
   X, 
@@ -594,7 +595,7 @@ export default function ContestJudgeModal({
                       >
                         {r.photoUrl ? (
                           <img
-                            src={r.photoUrl}
+                            src={optimizeCloudinaryUrl(r.photoUrl, { width: 256, crop: "limit", quality: "auto:good" })}
                             alt={r.name}
                             className="w-full h-full object-cover"
                           />
@@ -810,7 +811,7 @@ export default function ContestJudgeModal({
                             >
                               {m.photoUrl ? (
                                 <img
-                                  src={m.photoUrl}
+                                  src={optimizeCloudinaryUrl(m.photoUrl, { width: 160, crop: "limit", quality: "auto:eco" })}
                                   alt={m.name}
                                   className="w-full h-full object-cover"
                                 />
@@ -1029,7 +1030,7 @@ export default function ContestJudgeModal({
                             <div className="flex items-center space-x-2.5 min-w-0">
                               <div className="w-8 h-8 rounded-lg overflow-hidden bg-slate-900 border border-white/10 shrink-0">
                                 {a.photoUrl ? (
-                                  <img src={a.photoUrl} alt={a.name} className="w-full h-full object-cover" />
+                                  <img src={optimizeCloudinaryUrl(a.photoUrl, { width: 160, crop: "limit", quality: "auto:eco" })} alt={a.name} loading="lazy" className="w-full h-full object-cover" />
                                 ) : (
                                   <div className="w-full h-full flex items-center justify-center text-slate-500">
                                     <User className="w-4 h-4" />
@@ -1069,7 +1070,7 @@ export default function ContestJudgeModal({
                 <div className="flex items-center space-x-3 min-w-0">
                   <div className="w-12 h-12 rounded-xl overflow-hidden bg-slate-900 border border-amber-500/40 shrink-0">
                     {selectedCandidateForVerify.photoUrl ? (
-                      <img src={selectedCandidateForVerify.photoUrl} alt={selectedCandidateForVerify.name} className="w-full h-full object-cover" />
+                      <img src={optimizeCloudinaryUrl(selectedCandidateForVerify.photoUrl, { width: 200, crop: "limit", quality: "auto:good" })} alt={selectedCandidateForVerify.name} className="w-full h-full object-cover" />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-amber-400">
                         <User className="w-6 h-6" />
@@ -1341,7 +1342,7 @@ export default function ContestJudgeModal({
             <div className="w-10 h-10 rounded-xl overflow-hidden bg-slate-900 border border-amber-500/40 shrink-0">
               {verifiedJudge.photoUrl ? (
                 <img
-                  src={verifiedJudge.photoUrl}
+                  src={optimizeCloudinaryUrl(verifiedJudge.photoUrl, { width: 200, crop: "limit", quality: "auto:good" })}
                   alt={verifiedJudge.name}
                   className="w-full h-full object-cover"
                 />

@@ -1,3 +1,4 @@
+import { optimizeCloudinaryUrl } from "../utils/cloudinary";
 import React, { useRef } from 'react';
 import { X, Printer, Maximize, Shirt, Sparkles, User, Award } from 'lucide-react';
 
@@ -181,7 +182,7 @@ export default function ShirtPresentationModal({
                   <div className={`relative ${grid.imgSize} rounded-2xl overflow-hidden bg-slate-900 border-2 border-amber-400/60 shadow-lg print:border-amber-600 shrink-0`}>
                     {r.shirtPhoto || r.photoUrl || r.costumePhoto ? (
                       <img
-                        src={r.shirtPhoto || r.photoUrl || r.costumePhoto}
+                        src={optimizeCloudinaryUrl(r.shirtPhoto || r.photoUrl || r.costumePhoto, { width: 320, crop: "limit", quality: "auto:good" })}
                         alt={r.name}
                         className="w-full h-full object-cover"
                       />

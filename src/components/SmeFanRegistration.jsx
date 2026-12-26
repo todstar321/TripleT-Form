@@ -64,7 +64,7 @@ import ContestJudgeModal from './ContestJudgeModal';
 import SatisfactionSurveyModal from './SatisfactionSurveyModal';
 import { MusicFooterToggle } from './BackgroundMusicPlayer';
 import { themePresetsList } from '../data/smeFanData';
-import { uploadToCloudinary } from '../utils/cloudinary';
+import { uploadToCloudinary, optimizeCloudinaryUrl } from '../utils/cloudinary';
 import { buildAttendeeSeatMap, formatCountdownMmSs } from '../utils/seatingPlanHelper';
 import { analyzeSlipData } from '../utils/slipReader';
 import { formatPhoneNumber, cleanPhoneNumber } from '../utils/phoneFormatter';
@@ -1223,7 +1223,7 @@ export default function SmeFanRegistration({
               {/* Event Banner */}
               <div className="relative h-64 sm:h-80 w-full overflow-hidden group">
                 <img 
-                  src={eventConfig.bannerImage} 
+                  src={optimizeCloudinaryUrl(eventConfig.bannerImage, { width: 1280, crop: "limit", quality: "auto:good" })} 
                   alt="Event Banner" 
                   className="w-full h-full object-cover transition-transform duration-700 hover:scale-105" 
                 />
@@ -4638,7 +4638,7 @@ export default function SmeFanRegistration({
                   </div>
                   <div className="h-28 rounded-xl overflow-hidden border border-white/15 relative">
                     <img
-                      src={eventConfig.bannerImage}
+                      src={optimizeCloudinaryUrl(eventConfig.bannerImage, { width: 1280, crop: "limit", quality: "auto:good" })}
                       alt="Main Banner Preview"
                       className="w-full h-full object-cover"
                     />
@@ -4658,7 +4658,7 @@ export default function SmeFanRegistration({
                   </div>
                   <div className="h-14 rounded-xl overflow-hidden border border-emerald-500/40 relative">
                     <img
-                      src={eventConfig.subBannerMode === 'custom' && eventConfig.subBannerImage ? eventConfig.subBannerImage : eventConfig.bannerImage}
+                      src={optimizeCloudinaryUrl(eventConfig.subBannerMode === 'custom' && eventConfig.subBannerImage ? eventConfig.subBannerImage : eventConfig.bannerImage, { width: 1280, crop: "limit", quality: "auto:good" })}
                       alt="Sub Banner Preview"
                       className="w-full h-full object-cover transition-all duration-200"
                       style={{ objectPosition: `center ${eventConfig.subBannerPositionY ?? 50}%` }}

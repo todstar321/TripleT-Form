@@ -1,3 +1,4 @@
+import { optimizeCloudinaryUrl } from "../utils/cloudinary";
 import React, { useState, useEffect } from 'react';
 import { 
   X, 
@@ -271,7 +272,7 @@ export default function AttendeeInspectionModal({
                       {currentAttendee.photoUrl && (
                         <div className="flex items-center space-x-3 p-2.5 rounded-xl bg-slate-950/40 border border-amber-500/30">
                           <img 
-                            src={currentAttendee.photoUrl} 
+                            src={optimizeCloudinaryUrl(currentAttendee.photoUrl, { width: 160, crop: "limit", quality: "auto:eco" })} 
                             alt={currentAttendee.name}
                             className="w-14 h-14 rounded-xl object-cover border-2 border-amber-400/70 shadow-md shrink-0" 
                           />
@@ -295,7 +296,7 @@ export default function AttendeeInspectionModal({
                       {currentAttendee.shirtPhoto && (
                         <div className="flex items-center space-x-3 p-2.5 rounded-xl bg-slate-950/40 border border-teal-500/30">
                           <img 
-                            src={currentAttendee.shirtPhoto} 
+                            src={optimizeCloudinaryUrl(currentAttendee.shirtPhoto, { width: 160, crop: "limit", quality: "auto:eco" })} 
                             alt={currentAttendee.name}
                             className="w-14 h-14 rounded-xl object-cover border-2 border-teal-400/70 shadow-md shrink-0" 
                           />

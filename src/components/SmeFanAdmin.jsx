@@ -66,7 +66,7 @@ import AdminSurveyManagerModal from './AdminSurveyManagerModal';
 import SatisfactionSurveyModal from './SatisfactionSurveyModal';
 import { themePresetsList } from '../data/smeFanData';
 import { testSupabaseConnection, saveSupabaseConfig, getSupabaseConfig, isSupabaseConfigured, upsertRegistrationToCloud, saveEventConfigToCloud, fetchSponsorsFromCloud, formatThaiDisplayDateTime } from '../utils/supabaseClient';
-import { testCloudinaryConnection, saveCloudinaryConfig, getCloudinaryConfig, isCloudinaryConfigured } from '../utils/cloudinary';
+import { testCloudinaryConnection, saveCloudinaryConfig, getCloudinaryConfig, isCloudinaryConfigured, optimizeCloudinaryUrl } from '../utils/cloudinary';
 import { getScheduleStatus, formatThaiScheduleDateTime } from '../utils/scheduleHelper';
 import { generateTicketCardImage } from '../utils/ticketCardGenerator';
 
@@ -2227,7 +2227,7 @@ CREATE POLICY "Public Delete All" ON public.registrations FOR DELETE USING (true
                               className="w-8 h-8 rounded-lg overflow-hidden border border-slate-200 block hover:scale-110 transition-transform cursor-pointer"
                               title="คลิกเพื่อตรวจสลิป"
                             >
-                              <img src={r.slipUrl} alt="Slip" className="w-full h-full object-cover" />
+                              <img src={optimizeCloudinaryUrl(r.slipUrl, { width: 160, crop: "limit", quality: "auto:eco" })} alt="Slip" loading="lazy" className="w-full h-full object-cover" />
                             </button>
                           ) : (
                             <span className="text-slate-300">-</span>
@@ -2387,7 +2387,7 @@ CREATE POLICY "Public Delete All" ON public.registrations FOR DELETE USING (true
                       className="block h-48 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 group relative"
                     >
                       <img 
-                        src={r.slipUrl} 
+                        src={optimizeCloudinaryUrl(r.slipUrl, { width: 480, crop: "limit", quality: "auto:good" })} 
                         alt="Slip" 
                         className="w-full h-full object-contain group-hover:scale-105 transition-transform" 
                       />
@@ -3589,7 +3589,7 @@ CREATE POLICY "Public Delete All" ON public.registrations FOR DELETE USING (true
                           >
                             <div className="w-8 h-8 rounded-full overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0 text-[11px] font-bold text-slate-600">
                               {r.photoUrl ? (
-                                <img src={r.photoUrl} alt={r.name} className="w-full h-full object-cover" />
+                                <img src={optimizeCloudinaryUrl(r.photoUrl, { width: 160, crop: "limit", quality: "auto:eco" })} alt={r.name} loading="lazy" className="w-full h-full object-cover" />
                               ) : (
                                 (r.name || "?").charAt(0)
                               )}
@@ -3734,7 +3734,7 @@ CREATE POLICY "Public Delete All" ON public.registrations FOR DELETE USING (true
                     </button>
                   </div>
                   <div className="h-32 rounded-lg overflow-hidden border border-slate-200 bg-slate-200">
-                    <img src={eventConfig.bannerImage} alt="Banner" className="w-full h-full object-cover" />
+                    <img src={optimizeCloudinaryUrl(eventConfig.bannerImage, { width: 1000, crop: "limit", quality: "auto:good" })} alt="Banner" className="w-full h-full object-cover" />
                   </div>
                   <input
                     type="url"
@@ -3851,7 +3851,7 @@ CREATE POLICY "Public Delete All" ON public.registrations FOR DELETE USING (true
                             </div>
                             <div className="h-20 rounded-lg overflow-hidden border border-slate-300 bg-slate-200 relative">
                               <img
-                                src={eventConfig.bannerImage}
+                                src={optimizeCloudinaryUrl(eventConfig.bannerImage, { width: 1000, crop: "limit", quality: "auto:good" })}
                                 alt="Sub Banner Preview"
                                 className="w-full h-full object-cover transition-all"
                                 style={{ objectPosition: `center ${eventConfig.subBannerPositionY ?? 50}%` }}
@@ -3877,7 +3877,7 @@ CREATE POLICY "Public Delete All" ON public.registrations FOR DELETE USING (true
                           <div className="h-20 rounded-lg overflow-hidden border border-slate-300 bg-slate-200">
                             {eventConfig.subBannerImage ? (
                               <img
-                                src={eventConfig.subBannerImage}
+                                src={optimizeCloudinaryUrl(eventConfig.subBannerImage, { width: 1000, crop: "limit", quality: "auto:good" })}
                                 alt="Custom Sub-Banner"
                                 className="w-full h-full object-cover"
                               />

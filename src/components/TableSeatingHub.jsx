@@ -50,7 +50,7 @@ import {
   Sliders
 } from "lucide-react";
 import confetti from "canvas-confetti";
-import { uploadToCloudinaryWithMeta, deleteCloudinaryByToken } from "../utils/cloudinary";
+import { uploadToCloudinaryWithMeta, deleteCloudinaryByToken, optimizeCloudinaryUrl } from "../utils/cloudinary";
 import {
   ITEM_TYPES,
   CUSTOM_COLOR_THEMES,
@@ -2319,7 +2319,7 @@ export default function TableSeatingHub({
                                   <div key={seatNo} className="relative" title={seatTitle}>
                                     {showCheckInPhoto ? (
                                       <img
-                                        src={occEntry.attendee.photoUrl}
+                                        src={optimizeCloudinaryUrl(occEntry.attendee.photoUrl, { width: 120, crop: "limit", quality: "auto:eco" })}
                                         alt={occEntry.attendee.name}
                                         className="w-6 h-6 sm:w-7 sm:h-7 rounded-full object-cover shadow-sm ring-2 ring-emerald-400"
                                       />
@@ -2372,7 +2372,7 @@ export default function TableSeatingHub({
                             return showPhoto ? (
                               <img
                                 key={o.seatNo}
-                                src={o.attendee.photoUrl}
+                                src={optimizeCloudinaryUrl(o.attendee.photoUrl, { width: 100, crop: "limit", quality: "auto:eco" })}
                                 alt={o.attendee.name}
                                 className="w-5 h-5 rounded-full object-cover ring-1 ring-emerald-400"
                               />
@@ -2538,7 +2538,7 @@ export default function TableSeatingHub({
               <div className="flex items-center space-x-3">
                 {selectedAttendee.photoUrl ? (
                   <img
-                    src={selectedAttendee.photoUrl}
+                    src={optimizeCloudinaryUrl(selectedAttendee.photoUrl, { width: 160, crop: "limit", quality: "auto:eco" })}
                     alt={selectedAttendee.name}
                     className={`w-10 h-10 rounded-full object-cover ring-2 ${
                       selectedAttendee.checkedIn ? "ring-emerald-500" : "ring-amber-500"
@@ -2662,7 +2662,7 @@ export default function TableSeatingHub({
                             <div className="relative">
                               {showCheckInPhoto ? (
                                 <img
-                                  src={occ.attendee.photoUrl}
+                                  src={optimizeCloudinaryUrl(occ.attendee.photoUrl, { width: 160, crop: "limit", quality: "auto:eco" })}
                                   alt={occ.attendee.name}
                                   className="w-12 h-12 sm:w-14 sm:h-14 rounded-full object-cover ring-2 ring-emerald-400 shadow-md bg-white"
                                 />
@@ -2757,7 +2757,7 @@ export default function TableSeatingHub({
                             <div className="flex items-center space-x-2 min-w-0">
                               {occ.attendee.checkedIn && occ.status !== "hold" && occ.attendee.photoUrl ? (
                                 <img
-                                  src={occ.attendee.photoUrl}
+                                  src={optimizeCloudinaryUrl(occ.attendee.photoUrl, { width: 120, crop: "limit", quality: "auto:eco" })}
                                   alt={occ.attendee.name}
                                   className="w-9 h-9 rounded-full object-cover ring-2 ring-emerald-400 shrink-0"
                                 />
@@ -2946,7 +2946,7 @@ export default function TableSeatingHub({
                                   <div className="flex items-center space-x-2 min-w-0">
                                     {cand.photoUrl ? (
                                       <img
-                                        src={cand.photoUrl}
+                                        src={optimizeCloudinaryUrl(cand.photoUrl, { width: 120, crop: "limit", quality: "auto:eco" })}
                                         alt={cand.name}
                                         className="w-6 h-6 rounded-full object-cover shrink-0"
                                       />
@@ -3157,7 +3157,7 @@ export default function TableSeatingHub({
                   <div className="flex items-center space-x-2.5 min-w-0">
                     {req.attendee?.photoUrl ? (
                       <img
-                        src={req.attendee.photoUrl}
+                        src={optimizeCloudinaryUrl(req.attendee.photoUrl, { width: 120, crop: "limit", quality: "auto:eco" })}
                         alt={req.attendee.name}
                         className="w-9 h-9 rounded-full object-cover ring-2 ring-indigo-300 shrink-0"
                       />
@@ -4295,7 +4295,7 @@ export default function TableSeatingHub({
                             {/* Photo or Initials */}
                             {att.photoUrl ? (
                               <img
-                                src={att.photoUrl}
+                                src={optimizeCloudinaryUrl(att.photoUrl, { width: 120, crop: "limit", quality: "auto:eco" })}
                                 alt={att.name}
                                 className="w-9 h-9 rounded-full object-cover ring-2 ring-slate-100 shrink-0"
                               />
@@ -4645,7 +4645,7 @@ export default function TableSeatingHub({
                                   <div className="flex items-center space-x-2 min-w-0">
                                     {occ.attendee.photoUrl ? (
                                       <img
-                                        src={occ.attendee.photoUrl}
+                                        src={optimizeCloudinaryUrl(occ.attendee.photoUrl, { width: 100, crop: "limit", quality: "auto:eco" })}
                                         alt={occ.attendee.name}
                                         className="w-6 h-6 rounded-full object-cover shrink-0"
                                       />
@@ -5233,7 +5233,7 @@ export default function TableSeatingHub({
                       <div className="flex items-center space-x-2.5 min-w-0">
                         {selectedBooker.photoUrl ? (
                           <img
-                            src={selectedBooker.photoUrl}
+                            src={optimizeCloudinaryUrl(selectedBooker.photoUrl, { width: 120, crop: "limit", quality: "auto:eco" })}
                             alt={selectedBooker.name}
                             className="w-9 h-9 rounded-full object-cover ring-2 ring-emerald-200 shrink-0"
                           />

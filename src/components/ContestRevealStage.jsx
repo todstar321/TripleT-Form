@@ -1,3 +1,4 @@
+import { optimizeCloudinaryUrl } from "../utils/cloudinary";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import confetti from "canvas-confetti";
 import {
@@ -832,7 +833,7 @@ const ContestRevealStage = ({
                       >
                         {cand.photoUrl ? (
                           <img
-                            src={cand.photoUrl}
+                            src={optimizeCloudinaryUrl(cand.photoUrl, { width: 320, crop: "limit", quality: "auto:good" })}
                             alt={cand.name}
                             className="w-full h-full object-cover"
                           />
@@ -949,7 +950,7 @@ const ContestRevealStage = ({
                           </span>
                           {voter.photoUrl ? (
                             <img
-                              src={voter.photoUrl}
+                              src={optimizeCloudinaryUrl(voter.photoUrl, { width: 120, crop: "limit", quality: "auto:eco" })}
                               alt={voter.name}
                               className="w-8 h-8 rounded-full object-cover border border-emerald-300/60 shrink-0"
                             />
@@ -1003,7 +1004,7 @@ const ContestRevealStage = ({
                           </span>
                           {voter.photoUrl ? (
                             <img
-                              src={voter.photoUrl}
+                              src={optimizeCloudinaryUrl(voter.photoUrl, { width: 120, crop: "limit", quality: "auto:eco" })}
                               alt={voter.name}
                               className="w-7 h-7 rounded-full object-cover opacity-75 shrink-0"
                             />
@@ -1080,7 +1081,7 @@ const ContestRevealStage = ({
                 >
                   {spinCandidate?.photoUrl ? (
                     <img
-                      src={spinCandidate.photoUrl}
+                      src={optimizeCloudinaryUrl(spinCandidate.photoUrl, { width: 360, crop: "limit", quality: "auto:good" })}
                       alt={spinCandidate.name}
                       className="w-full h-full object-cover"
                     />
@@ -1175,7 +1176,7 @@ const ContestRevealStage = ({
                 <div className="w-44 h-44 sm:w-52 sm:h-52 rounded-3xl overflow-hidden border-4 border-amber-300 shadow-2xl bg-slate-800 flex items-center justify-center">
                   {awardWinners.beauty?.photoUrl ? (
                     <img
-                      src={awardWinners.beauty.photoUrl}
+                      src={optimizeCloudinaryUrl(awardWinners.beauty.photoUrl, { width: 400, crop: "limit", quality: "auto:good" })}
                       alt={awardWinners.beauty.name}
                       className="w-full h-full object-cover"
                     />
@@ -1217,7 +1218,7 @@ const ContestRevealStage = ({
                 <div className="w-44 h-44 sm:w-52 sm:h-52 rounded-3xl overflow-hidden border-4 border-rose-300 shadow-2xl bg-slate-800 flex items-center justify-center">
                   {awardWinners.creativity?.photoUrl ? (
                     <img
-                      src={awardWinners.creativity.photoUrl}
+                      src={optimizeCloudinaryUrl(awardWinners.creativity.photoUrl, { width: 400, crop: "limit", quality: "auto:good" })}
                       alt={awardWinners.creativity.name}
                       className="w-full h-full object-cover"
                     />

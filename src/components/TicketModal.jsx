@@ -1,3 +1,4 @@
+import { optimizeCloudinaryUrl } from "../utils/cloudinary";
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   X, 
@@ -137,7 +138,7 @@ export default function TicketModal({
             {eventConfig?.bannerImage && (
               <div className="relative w-full h-36 sm:h-44 rounded-2xl overflow-hidden border border-white/10 shadow-lg mb-3">
                 <img 
-                  src={eventConfig.bannerImage} 
+                  src={optimizeCloudinaryUrl(eventConfig.bannerImage, { width: 960, crop: "limit", quality: "auto:good" })} 
                   alt="Event Cover" 
                   className="w-full h-full object-cover"
                 />
