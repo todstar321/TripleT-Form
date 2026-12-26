@@ -28,7 +28,7 @@ import {
   Shapes,
   Music
 } from "lucide-react";
-import { uploadToCloudinary } from "../utils/cloudinary";
+import { uploadToCloudinary, optimizeCloudinaryUrl } from "../utils/cloudinary";
 
 const PHOTO_WALL_STORAGE_KEY = "sme_fan_photo_wall_config_v1";
 const DEFAULT_ARRIVAL_YOUTUBE_URL = "https://youtu.be/3ZztMvjubZc";
@@ -372,15 +372,22 @@ export default function MemberScreensaverWall({
     setUploadError("");
     setIsUploadingBg(true);
     try {
+      // Compress background image before uploading to avoid huge 2-5MB PNG bandwidth burn
+      let uploadPayload = file;
+      try {
+        uploadPayload = await compressImageToDataUrl(file, 1600, 0.82);
+      } catch {
+        uploadPayload = file;
+      }
       // Try Cloudinary first, fallback to compressed Data URL
       let uploadedUrl = "";
       try {
-        uploadedUrl = await uploadToCloudinary(file, {}, "photo_wall_bg");
+        uploadedUrl = await uploadToCloudinary(uploadPayload, {}, "photo_wall_bg");
       } catch {
         uploadedUrl = "";
       }
       if (!uploadedUrl || !uploadedUrl.startsWith("http")) {
-        uploadedUrl = await compressImageToDataUrl(file, 1920, 0.8);
+        uploadedUrl = typeof uploadPayload === "string" ? uploadPayload : await compressImageToDataUrl(file, 1600, 0.8);
       }
       updateConfig({ bgImageUrl: uploadedUrl });
     } catch (err) {
@@ -809,8 +816,9 @@ export default function MemberScreensaverWall({
 
       {config.bgImageUrl ? (
         <img
-          src={config.bgImageUrl}
+          src={optimizeCloudinaryUrl(config.bgImageUrl, { width: 1600, quality: "auto:good" })}
           alt="ฉากหลัง"
+          decoding="async"
           className="absolute inset-0 w-full h-full object-cover transition-opacity duration-300 pointer-events-none"
           style={{ opacity: Math.max(0.05, Math.min(1, (config.bgOpacity ?? 75) / 100)) }}
         />
@@ -899,10 +907,11 @@ export default function MemberScreensaverWall({
                 >
                   <div className="rounded-full overflow-hidden bg-slate-950 aspect-square">
                     <img
-                      src={member.photoUrl}
+                      src={optimizeCloudinaryUrl(member.photoUrl, { width: 320, crop: "limit", quality: "auto:eco" })}
                       alt={member.name || "สมาชิก"}
                       className="w-full h-full object-cover opacity-100 block"
                       loading="eager"
+                      decoding="async"
                       draggable={false}
                     />
                   </div>
@@ -933,10 +942,11 @@ export default function MemberScreensaverWall({
               >
                 <div className="rounded-[12px] overflow-hidden bg-slate-950 flex flex-col">
                   <img
-                    src={member.photoUrl}
+                    src={optimizeCloudinaryUrl(member.photoUrl, { width: 320, crop: "limit", quality: "auto:eco" })}
                     alt={member.name || "สมาชิก"}
                     className={`${sizePreset.img} object-cover opacity-100 block`}
                     loading="eager"
+                    decoding="async"
                     draggable={false}
                   />
                   {config.showCaptions && (
@@ -1513,7 +1523,7 @@ export default function MemberScreensaverWall({
                     style={{ width: `${arrivalSize}px`, height: `${arrivalSize}px`, maxWidth: "78vw", maxHeight: "78vw" }}
                   >
                     <img
-                      src={activeArrival.member.photoUrl}
+                      src={optimizeCloudinaryUrl(activeArrival.member.photoUrl, { width: 640, crop: "limit", quality: "auto:good" })}
                       alt={activeArrival.member.name || "สมาชิกใหม่"}
                       className="w-full h-full rounded-full object-cover opacity-100 bg-slate-950"
                     />
@@ -1525,7 +1535,7 @@ export default function MemberScreensaverWall({
                   >
                     <div className="rounded-[20px] overflow-hidden bg-slate-950 aspect-square">
                       <img
-                        src={activeArrival.member.photoUrl}
+                        src={optimizeCloudinaryUrl(activeArrival.member.photoUrl, { width: 640, crop: "limit", quality: "auto:good" })}
                         alt={activeArrival.member.name || "สมาชิกใหม่"}
                         className="w-full h-full object-cover opacity-100 block"
                       />
@@ -1589,7 +1599,7 @@ export default function MemberScreensaverWall({
               <div className="flex flex-col items-center space-y-3" onClick={(e) => e.stopPropagation()}>
                 <div className="relative photo-wall-rgb-frame p-[6px] rounded-full w-72 h-72 sm:w-80 sm:h-80 shadow-2xl">
                   <img
-                    src={spotlightMember.photoUrl}
+                    src={optimizeCloudinaryUrl(spotlightMember.photoUrl, { width: 640, crop: "limit", quality: "auto:good" })}
                     alt={spotlightMember.name || "สมาชิก"}
                     className="w-full h-full rounded-full object-cover opacity-100 bg-slate-950"
                   />
@@ -1635,7 +1645,7 @@ export default function MemberScreensaverWall({
                 <div className="bg-slate-950 rounded-[19px] overflow-hidden">
                   <div className="relative">
                     <img
-                      src={spotlightMember.photoUrl}
+                      src={optimizeCloudinaryUrl(spotlightMember.photoUrl, { width: 640, crop: "limit", quality: "auto:good" })}
                       alt={spotlightMember.name || "สมาชิก"}
                       className="w-full aspect-square object-cover opacity-100"
                     />

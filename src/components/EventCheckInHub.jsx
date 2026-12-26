@@ -94,6 +94,7 @@ import {
   getTicketFineRecords
 } from "../utils/seatingPlanHelper";
 import { cleanPhoneNumber } from "../utils/phoneFormatter";
+import { optimizeCloudinaryUrl } from "../utils/cloudinary";
 import { bgAudio } from "../utils/backgroundAudio";
 import { luckyDrawAudio, DRAW_AUDIO_CONFIG } from "../utils/luckyDrawAudio";
 import ContestRevealStage from "./ContestRevealStage";
@@ -2115,8 +2116,10 @@ export default function EventCheckInHub({
                               title="คลิกเพื่อดูรูปถ่ายเข้างานขนาดใหญ่"
                             >
                               <img
-                                src={r.photoUrl}
+                                src={optimizeCloudinaryUrl(r.photoUrl, { width: 120, crop: 'limit', quality: 'auto:eco' })}
                                 alt={r.name}
+                                loading="lazy"
+                                decoding="async"
                                 className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover border-2 border-amber-400/80 shadow-xs mx-auto group-hover:border-amber-500"
                               />
                               <span className="absolute -bottom-1 -right-1 px-1 py-0.5 rounded-full bg-slate-900 border border-amber-400 text-[9px] text-amber-300 shadow leading-none font-bold">
@@ -2193,8 +2196,10 @@ export default function EventCheckInHub({
                               title="คลิกเพื่อตรวจสลิปโอนเงิน"
                             >
                               <img
-                                src={r.slipUrl || r.paymentSlip}
+                                src={optimizeCloudinaryUrl(r.slipUrl || r.paymentSlip, { width: 120, crop: 'limit', quality: 'auto:eco' })}
                                 alt="Slip"
+                                loading="lazy"
+                                decoding="async"
                                 className="w-8 h-8 rounded-lg object-cover border border-slate-200 shadow-xs mx-auto group-hover/slip:border-amber-400"
                               />
                               <span className="absolute -bottom-1 -right-1 px-1 py-0.2 rounded-full bg-slate-900 border border-amber-400 text-[8px] text-amber-300 leading-none font-bold">
@@ -3136,8 +3141,9 @@ export default function EventCheckInHub({
                           <div className="relative">
                             {second.photoUrl ? (
                               <img
-                                src={second.photoUrl}
+                                src={optimizeCloudinaryUrl(second.photoUrl, { width: 256, crop: 'limit', quality: 'auto:good' })}
                                 alt={second.name}
+                                loading="lazy"
                                 className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 border-slate-300 shadow-xl"
                               />
                             ) : (
@@ -3176,8 +3182,9 @@ export default function EventCheckInHub({
                           <div className="relative">
                             {first.photoUrl ? (
                               <img
-                                src={first.photoUrl}
+                                src={optimizeCloudinaryUrl(first.photoUrl, { width: 320, crop: 'limit', quality: 'auto:good' })}
                                 alt={first.name}
+                                loading="lazy"
                                 className="w-28 h-28 sm:w-32 sm:h-32 rounded-3xl object-cover border-4 border-amber-400 shadow-2xl shadow-amber-500/30 ring-4 ring-amber-500/20"
                               />
                             ) : (
@@ -3215,8 +3222,9 @@ export default function EventCheckInHub({
                           <div className="relative">
                             {third.photoUrl ? (
                               <img
-                                src={third.photoUrl}
+                                src={optimizeCloudinaryUrl(third.photoUrl, { width: 256, crop: 'limit', quality: 'auto:good' })}
                                 alt={third.name}
+                                loading="lazy"
                                 className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 border-amber-700 shadow-xl"
                               />
                             ) : (
@@ -3304,8 +3312,10 @@ export default function EventCheckInHub({
                           <td className="py-2 px-1.5 sm:py-2 sm:px-2 text-center border-r border-slate-100">
                             {item.photoUrl ? (
                               <img
-                                src={item.photoUrl}
+                                src={optimizeCloudinaryUrl(item.photoUrl, { width: 120, crop: 'limit', quality: 'auto:eco' })}
                                 alt={item.name}
+                                loading="lazy"
+                                decoding="async"
                                 className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover border border-slate-200 shadow-2xs mx-auto"
                               />
                             ) : (

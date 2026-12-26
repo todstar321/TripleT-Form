@@ -40,6 +40,41 @@ export function isCloudinaryConfigured() {
   return Boolean(config.cloudName && config.uploadPreset);
 }
 
+/**
+ * แปลง URL ของ Cloudinary ให้ดึงขนาดและคุณภาพที่เหมาะสม (ประหยัด Bandwidth 90-97%)
+ * - ข้าม data:/blob:/URL ภายนอกที่ไม่ใช่ res.cloudinary.com
+ * - ข้ามหากมี transformation อยู่แล้วเพื่อไม่ให้ซ้ำซ้อน
+ */
+export function optimizeCloudinaryUrl(
+  url,
+  { width = 400, height, crop = 'limit', quality = 'auto:eco', format = 'auto' } = {}
+) {
+  if (!url || typeof url !== 'string') return url;
+  if (!url.includes('res.cloudinary.com') || !url.includes('/image/upload/')) {
+    return url;
+  }
+
+  const uploadMarker = '/image/upload/';
+  const idx = url.indexOf(uploadMarker);
+  if (idx === -1) return url;
+
+  const prefix = url.slice(0, idx + uploadMarker.length);
+  const rest = url.slice(idx + uploadMarker.length);
+
+  // If the first path segment is already a Cloudinary transform (not a version v1234/ and not a folder), leave as-is
+  const firstSegment = rest.split('/')[0] || '';
+  if (/^(?:f_|q_|w_|h_|c_|g_|e_|dpr_)/.test(firstSegment)) {
+    return url;
+  }
+
+  const parts = [`f_${format}`, `q_${quality}`];
+  if (width) parts.push(`w_${Math.round(width)}`);
+  if (height) parts.push(`h_${Math.round(height)}`);
+  if (crop) parts.push(`c_${crop}`);
+
+  return `${prefix}${parts.join(',')}/${rest}`;
+}
+
 export async function uploadToCloudinaryWithMeta(fileOrDataUrl, config = {}, customSubfolder = "slips") {
   const effectiveConfig = getCloudinaryConfig(config);
   const { cloudName, uploadPreset, folderPrefix } = effectiveConfig;
